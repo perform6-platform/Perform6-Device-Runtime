@@ -2088,8 +2088,10 @@ Sub MaybePollXtPlaybackFile(states as Object, msgPort as Object)
 End Sub
 ' ---------------------------------------------------------------------------
 
-' Packaged led-idle.png (or optional led-idle.mp4 override) loops on the LED
-' until the first backend / touch video arrives - avoids "No signal".
+' LED cannot draw SVG. led-idle.png is a 3840x2160 black still of
+' Perform6-approved-logo.svg, centered at the same 1680px width HD uses
+' (min(44vw, 1680px) on a 4K LED). Optional led-idle.mp4 overrides it.
+' Shown until the first backend / touch video arrives - avoids "No signal".
 ' Paths: try SD:/… then /storage/sd/… (OS 9.1 Node mount alias).
 Sub PlayIdleClip(st as Object)
   if type(st) <> "roAssociativeArray" then return
@@ -2115,7 +2117,7 @@ Sub PlayIdleClip(st as Object)
     return
   end if
 
-  ' Full-screen 16:9 splash (3840x2160) - Fill keeps edges sharp on 1080p and 4K.
+  ' 3840x2160 still fills the 4K LED. The approved logo is already centered in the frame.
   st.vp.SetViewMode("FillScreenAndCentered")
   for each p in IdlePathCandidates("led-idle.png")
     ok = st.vp.PlayStaticImage(p)

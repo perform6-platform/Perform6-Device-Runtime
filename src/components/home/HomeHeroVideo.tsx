@@ -46,6 +46,8 @@ export function HomeHeroVideo({
       screenKey: 'SCREEN_1',
       mediaVersionId,
       title: mediaTitle,
+      path: playSrc,
+      requestId: mediaVersionId ? `html-${mediaVersionId}` : 'html-SCREEN_1',
     },
     Boolean(playSrc),
   );

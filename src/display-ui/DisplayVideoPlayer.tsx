@@ -13,6 +13,8 @@ interface DisplayVideoPlayerProps {
   screenKey?: string;
   mediaVersionId?: string | null;
   mediaTitle?: string | null;
+  /** Fires once playback has produced frames. Callers can keep a still behind the player until then. */
+  onPresented?: () => void;
 }
 
 export function DisplayVideoPlayer({
@@ -23,6 +25,7 @@ export function DisplayVideoPlayer({
   screenKey,
   mediaVersionId,
   mediaTitle,
+  onPresented,
 }: DisplayVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [, refreshEncryption] = useState(0);
@@ -64,6 +67,8 @@ export function DisplayVideoPlayer({
           screenKey: resolvedScreenKey,
           mediaVersionId: resolvedMediaVersionId,
           title: resolvedTitle,
+          path: playSrc,
+          requestId: `html-${restartNonce}-${resolvedMediaVersionId ?? resolvedScreenKey}`,
         }
       : null,
     Boolean(playSrc && resolvedScreenKey),
@@ -99,6 +104,18 @@ export function DisplayVideoPlayer({
       video.load();
     };
   }, [encryption?.algorithm, encryption?.keyAndIvHex, playSrc]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !playSrc || !onPresented) return;
+
+    const markPresented = () => {
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) onPresented();
+    };
+    video.addEventListener('playing', markPresented);
+    if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) markPresented();
+    return () => video.removeEventListener('playing', markPresented);
+  }, [onPresented, playSrc]);
 
   useEffect(() => {
     const video = videoRef.current;
