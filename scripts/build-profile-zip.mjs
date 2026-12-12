@@ -182,19 +182,6 @@ function run(command, args, env = {}) {
   }
 }
 
-function zipDirectory(packageFolder, zipPath) {
-  // Zip the folder itself so Extract All creates perform6-…/ in Downloads.
-  // Entry names are always POSIX paths. Compress-Archive writes `\`, which
-  // macOS extracts as literal filenames instead of folders.
-  fs.mkdirSync(path.dirname(zipPath), { recursive: true });
-  if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-  try {
-    writePosixZip(packageFolder, zipPath);
-  } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
-  }
-}
-
 /** Upload this profile's releases/* to R2 (uses backend .env credentials). */
 function uploadProfileToR2(profileSlug) {
   if (process.env.SKIP_R2_UPLOAD === '1') {
@@ -255,11 +242,6 @@ function main() {
     fail(`Invalid cluster member "${memberArg}". Use DEVICE_A … DEVICE_J`);
   }
 
-  const envFile = path.join(root, `.env.${profile.mode}`);
-  if (!fs.existsSync(envFile)) {
-    fail(`Missing env file: ${envFile}`);
-  }
-
   const member = profileKey === 'HD226' ? memberArg || 'DEVICE_A' : '';
   const memberSuffix = member ? `-${member.toLowerCase()}` : '';
   const editionSuffix = profileKey === 'XT2145' ? `-${edition.toLowerCase()}` : '';
@@ -270,6 +252,17 @@ function main() {
   const outDir = path.join(root, 'releases', releaseChannel);
   const outFolder = path.join(outDir, packageBase);
   const outZip = path.join(outDir, `${packageBase}.zip`);
+  const stagingZip = `${outZip}.partial`;
+
+  // An early preflight/build failure must not leave a same-version ZIP that
+  // could be mistaken for this build's output.
+  fs.rmSync(outZip, { force: true });
+  fs.rmSync(stagingZip, { force: true });
+
+  const envFile = path.join(root, `.env.${profile.mode}`);
+  if (!fs.existsSync(envFile)) {
+    fail(`Missing env file: ${envFile}`);
+  }
 
   console.log(`[release:zip] profile=${profileKey} version=${version}` +
     (edition ? ` edition=${edition}` : '') +
@@ -288,6 +281,7 @@ function main() {
   run(process.execPath, [
     '--test',
     path.join(root, 'scripts', 'encryption-lab', 'offline-persistence.test.mjs'),
+    path.join(root, 'scripts', 'encryption-lab', 'offline-html-key-restore.test.mjs'),
     path.join(root, 'scripts', 'encryption-lab', 'production-media-encryption.test.mjs'),
     path.join(root, 'scripts', 'encryption-lab', 'card-recovery.test.mjs'),
     path.join(root, 'scripts', 'posix-zip.test.mjs'),
@@ -598,13 +592,10 @@ function main() {
     ].join('\n'),
   );
 
-  // Write a temporary ZIP, run every gate, and publish the final name only
-  // after they pass. A failed gate deletes the temporary ZIP and any previous
-  // file at the final name so a bad package cannot be sent.
-  const stagingZip = `${outZip}.partial`;
-  if (fs.existsSync(stagingZip)) fs.rmSync(stagingZip, { force: true });
-  zipDirectory(outFolder, stagingZip);
+  // Keep the package root and POSIX entry names for native extraction.
+  // Publish only after every gate has inspected the staged ZIP.
   try {
+    writePosixZip(outFolder, stagingZip);
     runOrThrow(process.execPath, [
       path.join(root, 'scripts', 'assert-zip-posix-paths.mjs'),
       stagingZip,
@@ -636,13 +627,12 @@ function main() {
         ]);
       }
     }
+    fs.renameSync(stagingZip, outZip);
   } catch (error) {
     fs.rmSync(stagingZip, { force: true });
-    if (fs.existsSync(outZip)) fs.rmSync(outZip, { force: true });
+    fs.rmSync(outFolder, { recursive: true, force: true });
     fail(error instanceof Error ? error.message : String(error));
   }
-  if (fs.existsSync(outZip)) fs.rmSync(outZip, { force: true });
-  fs.renameSync(stagingZip, outZip);
 
   uploadProfileToR2(releaseChannel);
 

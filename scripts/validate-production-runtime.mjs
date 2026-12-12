@@ -4,13 +4,22 @@ import { spawnSync } from 'node:child_process';
 function run(command, args) {
   const result = spawnSync(command, args, {
     cwd: process.cwd(),
-    env: { ...process.env, SKIP_R2_UPLOAD: '1' },
+    env: { ...process.env, SKIP_R2_UPLOAD: '1', SKIP_XT_OTA_ASSERT: '0' },
     stdio: 'inherit',
   });
+  if (result.error) console.error(`[production-runtime] ${result.error.message}`);
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-run('npm', ['run', 'typecheck']);
+function npmRun(script) {
+  // npm provides its JS entry point when invoked through `npm run`. This
+  // avoids spawning npm.cmd directly on Windows.
+  const npmEntry = process.env.npm_execpath;
+  if (npmEntry) run(process.execPath, [npmEntry, 'run', script]);
+  else run('npm', ['run', script]);
+}
+
+npmRun('typecheck');
 run(process.execPath, [
   '--test',
   'scripts/encryption-lab/offline-persistence.test.mjs',
@@ -24,9 +33,9 @@ run(process.execPath, [
   '--test',
   'scripts/encryption-lab/offline-rollover.test.mjs',
 ]);
-run('npm', ['run', 'release:zip:xt2145:fitness']);
-run('npm', ['run', 'release:zip:xt2145:golf']);
-run('npm', ['run', 'release:zip:hd226']);
+npmRun('release:zip:xt2145:fitness');
+npmRun('release:zip:xt2145:golf');
+npmRun('release:zip:hd226');
 
 console.log('[production-runtime] PASS: static, offline, encryption, and package gates');
 console.log('[production-runtime] Physical-player validation remains required; see docs/REAL-PLAYER-VALIDATION.md');
