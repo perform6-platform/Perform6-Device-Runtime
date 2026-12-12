@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { safeHtmlVideoSrc } from '../../services/playbackSrc';
 import { useVideoPlaybackTelemetry } from '../../hooks/useVideoPlaybackTelemetry';
-import { htmlPlaybackEncryption } from '../../services/mediaEncryption';
+import { useHtmlPlaybackEncryption } from '../../hooks/useHtmlPlaybackEncryption';
 
 type HomeHeroVideoProps = {
   src: string | null;
@@ -20,25 +20,9 @@ export function HomeHeroVideo({
   mediaTitle = null,
 }: HomeHeroVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [, refreshEncryption] = useState(0);
-
-  const playSrc = safeHtmlVideoSrc(src);
-  const encryption = htmlPlaybackEncryption(mediaVersionId);
-
-  useEffect(() => {
-    const refreshForMedia = (event: Event) => {
-      const detail = (event as CustomEvent<{ mediaVersionId?: string }>).detail;
-      if (detail?.mediaVersionId === mediaVersionId) {
-        refreshEncryption((value) => value + 1);
-      }
-    };
-    window.addEventListener('perform6-encryption-key-staged', refreshForMedia);
-    window.addEventListener('perform6-encrypted-media-ready', refreshForMedia);
-    return () => {
-      window.removeEventListener('perform6-encryption-key-staged', refreshForMedia);
-      window.removeEventListener('perform6-encrypted-media-ready', refreshForMedia);
-    };
-  }, [mediaVersionId]);
+  const safeSrc = safeHtmlVideoSrc(src);
+  const { encryption, playableSrc: playSrc } =
+    useHtmlPlaybackEncryption(mediaVersionId, safeSrc);
 
   useVideoPlaybackTelemetry(
     videoRef,
@@ -46,6 +30,8 @@ export function HomeHeroVideo({
       screenKey: 'SCREEN_1',
       mediaVersionId,
       title: mediaTitle,
+      path: playSrc,
+      requestId: mediaVersionId ? `html-${mediaVersionId}` : 'html-SCREEN_1',
     },
     Boolean(playSrc),
   );
@@ -89,10 +75,10 @@ export function HomeHeroVideo({
       className={`p6-home__hero${overlay === 'overview' ? ' p6-home__hero--overview' : ''}`}
       aria-hidden
     >
-      {playSrc ? (
+      {safeSrc ? (
         <video
           ref={videoRef}
-          key={playSrc}
+          key={safeSrc}
           className="p6-home__hero-video"
           autoPlay
           muted

@@ -6,6 +6,7 @@ import {
 } from '../services/playback';
 import type { PlaybackManifest } from '../shared/types';
 import { resolveLocalPlaybackUrl } from '../services/media';
+import { encryptionAssetId } from '../services/mediaEncryption';
 import { resolvePlaybackSrc } from '../services/playbackSrc';
 import { subscribeSdCacheProgress } from '../services/sdCacheBridge';
 
@@ -14,19 +15,37 @@ export function useOfflineVideoSrc(
   mediaVersionId: string | null | undefined,
   fallbackFileUrl?: string | null,
 ): string | null {
-  const [localSrc, setLocalSrc] = useState<string | null>(null);
+  const [resolved, setResolved] = useState<{
+    mediaVersionId: string;
+    fallbackFileUrl: string | null | undefined;
+    url: string | null;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    let revision = 0;
+    let reportedMissing = false;
 
     if (!mediaVersionId) {
-      setLocalSrc(null);
+      setResolved(null);
       return;
     }
 
     const resolve = () => {
+      const current = ++revision;
       void resolveLocalPlaybackUrl(mediaVersionId, fallbackFileUrl).then((url) => {
-        if (!cancelled) setLocalSrc(url);
+        if (cancelled || current !== revision) return;
+        if (!url && !reportedMissing && encryptionAssetId(mediaVersionId)) {
+          console.info('[Perform6] MEDIA|OFFLINE_SOURCE|state=file-unavailable', { mediaVersionId });
+          reportedMissing = true;
+        }
+        setResolved((previous) =>
+          previous?.mediaVersionId === mediaVersionId &&
+          previous.fallbackFileUrl === fallbackFileUrl &&
+          previous.url === url
+            ? previous
+            : { mediaVersionId, fallbackFileUrl, url },
+        );
       });
     };
 
@@ -34,7 +53,8 @@ export function useOfflineVideoSrc(
 
     const unsubscribe = subscribeSdCacheProgress((event) => {
       if (event.status === 'cleared') {
-        setLocalSrc(null);
+        revision += 1;
+        setResolved(null);
         return;
       }
       if (event.mediaVersionId !== mediaVersionId) return;
@@ -49,6 +69,11 @@ export function useOfflineVideoSrc(
     };
   }, [mediaVersionId, fallbackFileUrl]);
 
+  // Never apply the new selection's key to the previous selection's file.
+  const localSrc =
+    resolved && resolved.mediaVersionId === mediaVersionId && resolved.fallbackFileUrl === fallbackFileUrl
+      ? resolved.url
+      : null;
   return resolvePlaybackSrc(localSrc, fallbackFileUrl);
 }
 

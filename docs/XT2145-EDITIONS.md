@@ -4,17 +4,21 @@ The XT2145 has one shared BrightSign runtime and two approved presentation
 editions. The edition is selected at build time; it is not a runtime device
 mode and does not change the physical hardware profile.
 
-| Edition | Approved version | Build command | Release channel |
+| Edition | Current build candidate | Build command | Release channel |
 | --- | --- | --- | --- |
-| Fitness | 1.5.81 | `npm run release:zip:xt2145:fitness` | `xt2145-fitness` |
-| Golf | 2.1.3 | `npm run release:zip:xt2145:golf` | `xt2145-golf` |
+| Fitness | 1.5.90 | `npm run release:zip:xt2145:fitness` | `xt2145-fitness` |
+| Golf | 2.1.15 | `npm run release:zip:xt2145:golf` | `xt2145-golf` |
+
+Use `npm run validate:production-runtime` to build both candidates and HD226
+1.2.8 locally with all package gates enabled and R2 upload disabled. A passing
+package still needs the [real-player checks](./REAL-PLAYER-VALIDATION.md).
 
 Both packages retain `XT2145` in `perform6-profile.txt`. Their release
 manifests additionally carry `edition: fitness` or `edition: golf`, allowing
 the CMS to list and store them as separate product tracks without changing
 the device protocol.
 
-## Approved artifacts
+## Historical visual approval artifacts
 
 - Fitness 1.5.81 source artifact SHA-256:
   `536ccf08218d6754cb4f29d5dc0a092f4d0c132682477ca6cfdfe6f6a91c0bff`

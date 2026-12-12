@@ -864,13 +864,30 @@ reviewedProbeHashesByVersion['1.5.88'] = cardRecoveryRuntimeHashes;
 reviewedProbeHashesByVersion['2.1.13'] = cardRecoveryRuntimeHashes;
 reviewedProbeHashesByVersion['1.5.89'] = cardRecoveryRuntimeHashes;
 reviewedProbeHashesByVersion['2.1.14'] = cardRecoveryRuntimeHashes;
+// Offline HTML key restore, HDMI monitoring and approved boot/idle assets.
+// Pin only this candidate's reviewed delta; previous versions keep their pins.
+const offlineHtmlKeyRuntimeHashes = {
+  ...cardRecoveryRuntimeHashes,
+  'brightsign/autorun.brs': '0e3d45ad326fd3892a486733b58d8a63ca395f6a406296dc69da04974c05f705',
+  'brightsign/led-idle.png': '476354225fe46faba25a5a1b66f0d99ae62f972a5cf0ef6bbeacb147e740b4b7',
+  'src/components/home/HomeHeroVideo.tsx': '2661bafbbc28364bb5d48bc148097f07547b53bdafc0ac1466cc44c23660b30e',
+  'src/display-ui/DisplayVideoPlayer.tsx': '4e5025d29d3e9765d80f6edddc31f3a41bb2fea8b2cd3ea7346b8aaed931a16e',
+  'src/hooks/useHtmlPlaybackEncryption.ts': '017d4c28d795df9a4941e424915e919cd1e2e90ffffb123ba54882689fea02e8',
+  'src/hooks/useOfflineVideoSrc.ts': '87567f18b08ff3ea195bb1770324934161b4a22629031d3473a7b8d2ce7b8146',
+  'src/hooks/useVideoPlaybackTelemetry.ts': '5b5500b3a91acc64371e136286891c51b3d14d069fef4aac9e5787a9c37cf521',
+  'src/pages/display/HD226Display.tsx': 'b9bde018c10a53cf7af3d2379a01c5d0b4140ff8d9bf439e70f9bc86ac6b11c4',
+  'src/services/mediaEncryption.ts': 'da0d1e57c99cc00446187c675756e0579b916e47309c92faf4e433c55d8cb22b',
+};
+reviewedProbeHashesByVersion['1.5.90'] = offlineHtmlKeyRuntimeHashes;
+reviewedProbeHashesByVersion['2.1.15'] = offlineHtmlKeyRuntimeHashes;
 const reviewedProbeHashes = reviewedProbeHashesByVersion[version];
+const offlineHtmlKeyRelease = reviewedProbeHashes === offlineHtmlKeyRuntimeHashes;
 const dormantProbe = reviewedProbeHashes != null;
 const allowedRuntimeDelta = new Set(dormantProbe ? Object.keys(reviewedProbeHashes) : [
   'src/services/assetPoolBootstrap.ts',
   'src/services/mediaAssetPool.ts',
 ]);
-const canonicalSourceHash = version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14';
+const canonicalSourceHash = offlineHtmlKeyRelease || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14';
 function sourceDigest(file) {
   const body = fs.readFileSync(path.join(root, file));
   if (!canonicalSourceHash || /\.(png|woff2|p6enc|jpg|jpeg|gif|webp|mp4|zip)$/i.test(file)) {
@@ -882,7 +899,7 @@ if (dormantProbe) {
   for (const [file, expected] of Object.entries(reviewedProbeHashes)) {
     if (sourceDigest(file) !== expected) fail(`unreviewed dormant source: ${file}`);
   }
-  if (version !== '1.5.47' && version !== '1.5.48' && version !== '1.5.49' && version !== '1.5.50' && version !== '1.5.51' && version !== '1.5.52' && version !== '1.5.53' && version !== '1.5.54' && version !== '1.5.55' && version !== '1.5.59' && version !== '1.5.61' && version !== '1.5.62' && version !== '1.5.63' && version !== '1.5.64' && version !== '1.5.68' && version !== '1.5.70' && version !== '1.5.71' && version !== '1.5.72' && version !== '1.5.73' && version !== '1.5.74' && version !== '1.5.76' && version !== '1.5.77' && version !== '1.5.78' && version !== '1.5.79' && version !== '1.5.80' && version !== '1.5.81' && version !== '1.5.82' && version !== '1.5.83' && version !== '1.5.84' && version !== '1.5.85' && version !== '2.1.3' && version !== '2.1.4' && version !== '2.1.5' && version !== '2.1.6' && version !== '2.1.7' && version !== '2.1.8' && version !== '2.1.9' && version !== '2.1.10' && version !== '1.5.86' && version !== '2.1.11' && version !== '1.5.87' && version !== '1.5.88' && version !== '1.5.89' && version !== '2.1.12' && version !== '2.1.13' && version !== '2.1.14') {
+  if (!offlineHtmlKeyRelease && version !== '1.5.47' && version !== '1.5.48' && version !== '1.5.49' && version !== '1.5.50' && version !== '1.5.51' && version !== '1.5.52' && version !== '1.5.53' && version !== '1.5.54' && version !== '1.5.55' && version !== '1.5.59' && version !== '1.5.61' && version !== '1.5.62' && version !== '1.5.63' && version !== '1.5.64' && version !== '1.5.68' && version !== '1.5.70' && version !== '1.5.71' && version !== '1.5.72' && version !== '1.5.73' && version !== '1.5.74' && version !== '1.5.76' && version !== '1.5.77' && version !== '1.5.78' && version !== '1.5.79' && version !== '1.5.80' && version !== '1.5.81' && version !== '1.5.82' && version !== '1.5.83' && version !== '1.5.84' && version !== '1.5.85' && version !== '2.1.3' && version !== '2.1.4' && version !== '2.1.5' && version !== '2.1.6' && version !== '2.1.7' && version !== '2.1.8' && version !== '2.1.9' && version !== '2.1.10' && version !== '1.5.86' && version !== '2.1.11' && version !== '1.5.87' && version !== '1.5.88' && version !== '1.5.89' && version !== '2.1.12' && version !== '2.1.13' && version !== '2.1.14') {
     execFileSync(
       process.execPath,
       ['--test', 'scripts/encryption-lab/dormant-integration.test.mjs'],
@@ -922,7 +939,7 @@ if (dormantProbe) {
     'scripts/encryption-lab/encrypted-playback-candidate.test.mjs',
     'scripts/encryption-lab/ota-replacement.test.mjs',
   ], { cwd: root, stdio: 'inherit' });
-  if (version === '1.5.52' || version === '1.5.53' || version === '1.5.54' || version === '1.5.55' || version === '1.5.59' || version === '1.5.61' || version === '1.5.62' || version === '1.5.63' || version === '1.5.64' || version === '1.5.68' || version === '1.5.70' || version === '1.5.71' || version === '1.5.72' || version === '1.5.73' || version === '1.5.74' || version === '1.5.76' || version === '1.5.77' || version === '1.5.78' || version === '1.5.79' || version === '1.5.80' || version === '1.5.81' || version === '1.5.82' || version === '1.5.83' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14') execFileSync(process.execPath, ['--test',
+  if (offlineHtmlKeyRelease || version === '1.5.52' || version === '1.5.53' || version === '1.5.54' || version === '1.5.55' || version === '1.5.59' || version === '1.5.61' || version === '1.5.62' || version === '1.5.63' || version === '1.5.64' || version === '1.5.68' || version === '1.5.70' || version === '1.5.71' || version === '1.5.72' || version === '1.5.73' || version === '1.5.74' || version === '1.5.76' || version === '1.5.77' || version === '1.5.78' || version === '1.5.79' || version === '1.5.80' || version === '1.5.81' || version === '1.5.82' || version === '1.5.83' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14') execFileSync(process.execPath, ['--test',
     'scripts/encryption-lab/bridge-diagnostic.test.mjs',
     'scripts/encryption-lab/bridge-observability.test.mjs',
     'scripts/encryption-lab/widget-port-binding.test.mjs',
@@ -987,30 +1004,30 @@ if (!failedUnresolved.some((name) => name.toLowerCase() === 'jsonescape')) {
 const expectedFiles = new Set([
   'README-SD.txt',
   'assets/Inter-Bold-Sckx8rpT.woff2',
-  ...(version === '1.5.72' || version === '1.5.73' || version === '1.5.74' || version === '1.5.76' || version === '1.5.77' || version === '1.5.78' || version === '1.5.79' || version === '1.5.80' || version === '1.5.81' || version === '1.5.82' || version === '1.5.83' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? ['assets/Inter-Light-14LG-y7V.woff2'] : []),
+  ...(offlineHtmlKeyRelease || version === '1.5.72' || version === '1.5.73' || version === '1.5.74' || version === '1.5.76' || version === '1.5.77' || version === '1.5.78' || version === '1.5.79' || version === '1.5.80' || version === '1.5.81' || version === '1.5.82' || version === '1.5.83' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? ['assets/Inter-Light-14LG-y7V.woff2'] : []),
   'assets/Inter-Medium-D2bGa7uu.woff2',
   'assets/Inter-Regular-BOOGhInR.woff2',
   'assets/Inter-SemiBold-D273HNI0.woff2',
-  ...(version === '1.5.82' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? [] : ['assets/Perform_6_trademark-ClFD9aGP.png']),
-  ...(version === '1.5.72' || version === '1.5.73' || version === '1.5.74' || version === '1.5.76' || version === '1.5.77' || version === '1.5.78' || version === '1.5.79' || version === '1.5.80' || version === '1.5.81' || version === '1.5.82' || version === '1.5.83' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? [
+  ...(offlineHtmlKeyRelease || version === '1.5.82' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? [] : ['assets/Perform_6_trademark-ClFD9aGP.png']),
+  ...(offlineHtmlKeyRelease || version === '1.5.72' || version === '1.5.73' || version === '1.5.74' || version === '1.5.76' || version === '1.5.77' || version === '1.5.78' || version === '1.5.79' || version === '1.5.80' || version === '1.5.81' || version === '1.5.82' || version === '1.5.83' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? [
     'assets/Perform6-approved-chevron-B3fE6BGP.png',
     'assets/Perform6-approved-clock-CEGklWTx.png',
     version === '1.5.82' || version === '2.1.8'
       ? 'assets/Perform6-approved-logo-CTiBQMFD.svg'
-      : version === '1.5.81' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14'
+      : offlineHtmlKeyRelease || version === '1.5.81' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14'
       ? 'assets/Perform6-approved-logo-Cnk2bSRp.svg'
       : 'assets/Perform6-approved-logo-NZjhE405.svg',
   ] : []),
   ...(version === '1.5.82' || version === '2.1.8'
     ? ['assets/pre-golf-icon-BvdIvTc0.svg']
-    : version === '1.5.81' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14'
+    : offlineHtmlKeyRelease || version === '1.5.81' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.6' || version === '2.1.7' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14'
       ? ['assets/pre-golf-icon-CYdrIKvT.svg']
       : []),
   'assets/app.js',
   'assets/style.css',
   'autorun.brs',
   'index.html',
-  ...(version === '1.5.82' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? ['images/perform6-approved-logo.svg'] : []),
+  ...(offlineHtmlKeyRelease || version === '1.5.82' || version === '1.5.83' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '2.1.6' || version === '2.1.7' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' ? ['images/perform6-approved-logo.svg'] : []),
   'led-idle.png',
   'perform6-display.txt',
   'perform6-ops.emergency.json',
@@ -1033,6 +1050,11 @@ const packageAutorun = fs.readFileSync(path.join(packageFolder, 'autorun.brs'));
 if (!packageAutorun.equals(dormantProbe ? sourceAutorun : baselineAutorun)) {
   fail('packaged autorun differs from field-proven 1.5.23');
 }
+if (offlineHtmlKeyRelease &&
+    sha256(fs.readFileSync(path.join(packageFolder, 'led-idle.png'))) !==
+      reviewedProbeHashes['brightsign/led-idle.png']) {
+  fail('packaged LED idle image differs from the reviewed image');
+}
 
 const manifest = JSON.parse(
   fs.readFileSync(path.join(packageFolder, 'perform6-release.json'), 'utf8'),
@@ -1040,9 +1062,9 @@ const manifest = JSON.parse(
 if (manifest.profile !== 'XT2145' || manifest.version !== version) {
   fail(`manifest identity mismatch: ${manifest.profile ?? '?'} ${manifest.version ?? '?'}`);
 }
-const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89'
+const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '1.5.90'
   ? 'fitness'
-  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14'
+  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' || version === '2.1.15'
     ? 'golf'
     : null;
 if (expectedEdition && manifest.edition !== expectedEdition) {

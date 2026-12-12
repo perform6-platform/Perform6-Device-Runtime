@@ -2,6 +2,7 @@ import { getSharedMessagePort } from '../platform/bsMessagePort';
 import type { SyncMediaItem } from '../shared/types/api';
 
 const META_KEY = 'perform6-encrypted-media-v1';
+const REGISTRY_SECTION = 'perform6_media_keys';
 
 type EncryptionMap = Record<string, { algorithm: 'AesCtr' }>;
 
@@ -15,6 +16,20 @@ type HtmlPlaybackEncryption = {
 // material while opening an encrypted file, but it must never enter Chromium
 // storage or logs.
 const htmlPlaybackKeys = new Map<string, HtmlPlaybackEncryption>();
+
+type RestoreResult = 'ready' | 'not-encrypted' | 'key-missing' | 'key-invalid' | 'registry-unavailable';
+const pendingPlaybackKeyReads = new Map<string, Promise<RestoreResult>>();
+
+type BrightSignRegistry = { read(section: string, key: string): Promise<string> };
+
+function openRegistry(): BrightSignRegistry | null {
+  const { require } = globalThis as { require?: (id: string) => unknown };
+  if (typeof require !== 'function') return null;
+  const Registry = require('@brightsign/registry');
+  if (typeof Registry !== 'function') return null;
+  const registry = new (Registry as new () => BrightSignRegistry)();
+  return typeof registry.read === 'function' ? registry : null;
+}
 
 function validId(value: string): boolean {
   return /^[a-zA-Z0-9_-]{1,80}$/.test(value);
@@ -110,10 +125,70 @@ export function encryptionAssetId(mediaVersionId: string | null | undefined): st
 export function htmlPlaybackEncryption(
   mediaVersionId: string | null | undefined,
 ): HtmlPlaybackEncryption | null {
-  if (!mediaVersionId || readMap()[mediaVersionId]?.algorithm !== 'AesCtr') {
+  const id = encryptionAssetId(mediaVersionId);
+  return id ? htmlPlaybackKeys.get(id) ?? null : null;
+}
+
+function parseRegistryKey(raw: string): HtmlPlaybackEncryption | null {
+  try {
+    const record = JSON.parse(raw);
+    if (
+      record?.version !== 1 ||
+      record.algorithm !== 'AesCtr' ||
+      typeof record.keyHex !== 'string' ||
+      typeof record.ivHex !== 'string' ||
+      !validHex16(record.keyHex) ||
+      !validHex16(record.ivHex) ||
+      record.keyHex.slice(0, 16).toLowerCase() === record.keyHex.slice(16).toLowerCase()
+    ) return null;
+    return { algorithm: 'AesCtr', keyAndIvHex: record.keyHex + record.ivHex };
+  } catch {
     return null;
   }
-  return htmlPlaybackKeys.get(mediaVersionId) ?? null;
+}
+
+/** Rehydrate only the selected encrypted asset. No network, bridge, or writes. */
+export function restoreHtmlPlaybackKey(mediaVersionId: string): Promise<RestoreResult> {
+  if (!validId(mediaVersionId) || !encryptionAssetId(mediaVersionId)) {
+    return Promise.resolve('not-encrypted');
+  }
+  if (htmlPlaybackKeys.has(mediaVersionId)) return Promise.resolve('ready');
+  const pending = pendingPlaybackKeyReads.get(mediaVersionId);
+  if (pending) return pending;
+
+  const request = Promise.resolve().then(async (): Promise<RestoreResult> => {
+    const isCurrent = () =>
+      pendingPlaybackKeyReads.get(mediaVersionId) === request &&
+      Boolean(encryptionAssetId(mediaVersionId));
+    if (!isCurrent()) return 'not-encrypted';
+    if (htmlPlaybackKeys.has(mediaVersionId)) return 'ready';
+
+    let raw: string;
+    try {
+      const registry = openRegistry();
+      if (!registry) return 'registry-unavailable';
+      raw = await registry.read(REGISTRY_SECTION, `asset_${mediaVersionId.toLowerCase()}`);
+    } catch {
+      // Firmware errors may contain the underlying input; never log them.
+      if (!isCurrent()) return 'not-encrypted';
+      return htmlPlaybackKeys.has(mediaVersionId) ? 'ready' : 'registry-unavailable';
+    }
+
+    if (!isCurrent()) return 'not-encrypted';
+    // A successful online sync always wins, even if the registry returned later.
+    if (htmlPlaybackKeys.has(mediaVersionId)) return 'ready';
+    if (raw == null || raw === '') return 'key-missing';
+    const material = parseRegistryKey(raw);
+    if (!material) return 'key-invalid';
+    htmlPlaybackKeys.set(mediaVersionId, material);
+    return 'ready';
+  }).finally(() => {
+    if (pendingPlaybackKeyReads.get(mediaVersionId) === request) {
+      pendingPlaybackKeyReads.delete(mediaVersionId);
+    }
+  });
+  pendingPlaybackKeyReads.set(mediaVersionId, request);
+  return request;
 }
 
 /** Mark only after AssetPool download and realization have both succeeded. */
@@ -137,6 +212,7 @@ export function clearEncryptedMediaCached(mediaVersionIds: string[]): void {
   for (const id of mediaVersionIds) {
     delete map[id];
     htmlPlaybackKeys.delete(id);
+    pendingPlaybackKeyReads.delete(id);
   }
   writeMap(map);
 }

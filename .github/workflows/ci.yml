@@ -62,10 +62,11 @@ jobs:
       - name: Build startup packages without uploading
         env:
           SKIP_R2_UPLOAD: '1'
+          SKIP_XT_OTA_ASSERT: '0'
         run: |
-          node scripts/build-profile-zip.mjs XT2145 1.5.89 FITNESS
-          node scripts/build-profile-zip.mjs XT2145 2.1.14 GOLF
-          node scripts/build-profile-zip.mjs HD226 1.2.7
+          npm run release:zip:xt2145:fitness
+          npm run release:zip:xt2145:golf
+          npm run release:zip:hd226
 
   docker:
     name: Docker Build
