@@ -54,6 +54,27 @@ version, facility timezone, start/end time, and relevant Portal/device logs.
 5. Reinsert the same card and confirm playback and later synchronization still
    work. Do not format, duplicate, or reuse the card as another player.
 
+### Bridge-free recovery after a cold start
+
+Use the same registered player and SD card for the entire check. Record its
+BrightSignOS version as well as the package version.
+
+1. With Ethernet connected, sync and play the encrypted local file. On XT2145
+   use an encrypted `DEFAULT` and an encrypted LED program. Confirm actual frames
+   on the intended output and native key persistence (`stored-readback-ok`).
+2. Disconnect Ethernet. Separately test an app reload and a full power cycle
+   without reconnecting in between. An encrypted HD226 clip or XT2145 Bluefin
+   `DEFAULT` must produce frames from the existing SD file before any successful
+   sync or download. This verifies that the widget can directly read the record
+   written by BrightScript. Do not dump the registry or inspect key values.
+3. Keep HD226 offline across the facility's local day boundary and confirm the
+   next encrypted clip plays. On XT2145 start the encrypted program on HDMI-2
+   online, unplugged, and after an offline reboot. Bluefin should pause during
+   the session and resume `DEFAULT` on return to the menu.
+4. If direct read fails, capture the asset ID and sanitized outcome
+   (`registry-unavailable`, `key-missing`, or `key-invalid`). A missing SD source
+   is reported separately as `file-unavailable`. Do not add a bridge fallback.
+
 Any failure blocks production approval for that hardware/edition. A pass on one
 XT2145 edition does not replace the smoke test on the other edition, although
 they share the same runtime behavior.

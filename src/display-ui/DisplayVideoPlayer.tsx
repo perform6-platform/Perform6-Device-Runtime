@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useVideoPlaybackTelemetry } from '../hooks/useVideoPlaybackTelemetry';
 import { safeHtmlVideoSrc } from '../services/playbackSrc';
-import { htmlPlaybackEncryption } from '../services/mediaEncryption';
+import { useHtmlPlaybackEncryption } from '../hooks/useHtmlPlaybackEncryption';
 
 interface DisplayVideoPlayerProps {
   src: string | null;
@@ -28,7 +28,6 @@ export function DisplayVideoPlayer({
   onPresented,
 }: DisplayVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [, refreshEncryption] = useState(0);
   const paused = useRuntimeStore((s) => s.displayPaused);
   const muted = useRuntimeStore((s) => s.displayMuted);
   const volume = useRuntimeStore((s) => s.displayVolume);
@@ -37,28 +36,14 @@ export function DisplayVideoPlayer({
   const storeMeta = useRuntimeStore((s) => s.displayPlaybackMeta);
   const setDisplayPaused = useRuntimeStore((s) => s.setDisplayPaused);
   const loop = loopProp ?? storeLoop;
-  const playSrc = safeHtmlVideoSrc(src);
+  const safeSrc = safeHtmlVideoSrc(src);
 
   const resolvedScreenKey = screenKey ?? storeMeta?.screenKey ?? null;
   const resolvedMediaVersionId =
     mediaVersionId ?? storeMeta?.mediaVersionId ?? null;
   const resolvedTitle = mediaTitle ?? storeMeta?.title ?? label ?? null;
-  const encryption = htmlPlaybackEncryption(resolvedMediaVersionId);
-
-  useEffect(() => {
-    const refreshForMedia = (event: Event) => {
-      const detail = (event as CustomEvent<{ mediaVersionId?: string }>).detail;
-      if (detail?.mediaVersionId === resolvedMediaVersionId) {
-        refreshEncryption((value) => value + 1);
-      }
-    };
-    window.addEventListener('perform6-encryption-key-staged', refreshForMedia);
-    window.addEventListener('perform6-encrypted-media-ready', refreshForMedia);
-    return () => {
-      window.removeEventListener('perform6-encryption-key-staged', refreshForMedia);
-      window.removeEventListener('perform6-encrypted-media-ready', refreshForMedia);
-    };
-  }, [resolvedMediaVersionId]);
+  const { encryption, playableSrc: playSrc } =
+    useHtmlPlaybackEncryption(resolvedMediaVersionId, safeSrc);
 
   useVideoPlaybackTelemetry(
     videoRef,
@@ -135,7 +120,7 @@ export function DisplayVideoPlayer({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video?.hasAttribute('src')) return;
 
     video.currentTime = 0;
     if (!paused) void video.play().catch(() => {});
@@ -158,10 +143,10 @@ export function DisplayVideoPlayer({
 
   return (
     <div className={`p6-display-player relative h-full min-h-[12rem] overflow-hidden bg-black ${className}`}>
-      {playSrc ? (
+      {safeSrc ? (
         <video
           ref={videoRef}
-          key={playSrc}
+          key={safeSrc}
           className="h-full w-full object-cover"
           autoPlay
           muted={muted}
