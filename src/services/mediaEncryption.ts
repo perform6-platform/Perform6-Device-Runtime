@@ -17,8 +17,15 @@ type HtmlPlaybackEncryption = {
 // storage or logs.
 const htmlPlaybackKeys = new Map<string, HtmlPlaybackEncryption>();
 
-type RestoreResult = 'ready' | 'not-encrypted' | 'key-missing' | 'key-invalid' | 'registry-unavailable';
+export type RestoreResult =
+  | 'ready'
+  | 'not-encrypted'
+  | 'key-missing'
+  | 'key-invalid'
+  | 'registry-unavailable'
+  | 'timeout';
 const pendingPlaybackKeyReads = new Map<string, Promise<RestoreResult>>();
+export const REGISTRY_READ_TIMEOUT_MS = 5_000;
 
 type BrightSignRegistry = { read(section: string, key: string): Promise<string> };
 
@@ -129,6 +136,57 @@ export function htmlPlaybackEncryption(
   return id ? htmlPlaybackKeys.get(id) ?? null : null;
 }
 
+function registryErrorText(error: unknown): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    return String((error as { message?: unknown }).message ?? '');
+  }
+  return '';
+}
+
+function registryErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    return String((error as { code?: unknown }).code ?? '');
+  }
+  return '';
+}
+
+function registryErrorLooksMissing(error: unknown): boolean {
+  return /not[\s_-]?found|no such|does not exist|missing key|\bempty\b/i.test(
+    registryErrorText(error),
+  );
+}
+
+function readRegistryWithTimeout(
+  registry: BrightSignRegistry,
+  section: string,
+  key: string,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const timeout = new Error('timeout');
+      (timeout as Error & { code?: string }).code = 'TIMEOUT';
+      reject(timeout);
+    }, REGISTRY_READ_TIMEOUT_MS);
+    registry.read(section, key).then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 function parseRegistryKey(raw: string): HtmlPlaybackEncryption | null {
   try {
     const record = JSON.parse(raw);
@@ -167,11 +225,19 @@ export function restoreHtmlPlaybackKey(mediaVersionId: string): Promise<RestoreR
     try {
       const registry = openRegistry();
       if (!registry) return 'registry-unavailable';
-      raw = await registry.read(REGISTRY_SECTION, `asset_${mediaVersionId.toLowerCase()}`);
-    } catch {
+      raw = await readRegistryWithTimeout(
+        registry,
+        REGISTRY_SECTION,
+        `asset_${mediaVersionId.toLowerCase()}`,
+      );
+    } catch (error) {
       // Firmware errors may contain the underlying input; never log them.
       if (!isCurrent()) return 'not-encrypted';
-      return htmlPlaybackKeys.has(mediaVersionId) ? 'ready' : 'registry-unavailable';
+      if (htmlPlaybackKeys.has(mediaVersionId)) return 'ready';
+      if (registryErrorCode(error) === 'TIMEOUT' || registryErrorText(error) === 'timeout') {
+        return 'timeout';
+      }
+      return registryErrorLooksMissing(error) ? 'key-missing' : 'registry-unavailable';
     }
 
     if (!isCurrent()) return 'not-encrypted';

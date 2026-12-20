@@ -48,6 +48,8 @@ function boot({ storage = new Map(), readEntry, online = false } = {}) {
     window: { dispatchEvent() {} },
     CustomEvent: class {},
     console: { info: (...args) => logs.push(args), warn: (...args) => logs.push(args) },
+    setTimeout,
+    clearTimeout,
   };
   vm.runInNewContext(code, context);
   return { api: context.exports, reads, posts, logs, moduleLoads: () => moduleLoads };
@@ -118,6 +120,7 @@ for (const [label, expected, readEntry] of [
   ['incompatible repeated key', 'key-invalid', async () => record({ keyHex: '12'.repeat(16) })],
   ['unavailable module', 'registry-unavailable', undefined],
   ['read error', 'registry-unavailable', async () => { throw new Error('sensitive input'); }],
+  ['missing key throw', 'key-missing', async () => { throw new Error('not found'); }],
 ]) {
   test(`offline restore fails closed on ${label}`, async () => {
     const { api, logs } = boot({ readEntry });
@@ -168,4 +171,88 @@ test('both HTML surfaces wait for a key before assigning src and Bluefin still p
   const offlineSrc = read('src/hooks/useOfflineVideoSrc.ts');
   assert.match(offlineSrc, /resolved\.mediaVersionId === mediaVersionId/);
   assert.match(read('src/pages/Home.tsx'), /<HomeHeroVideo[\s\S]+?paused=\{sessionOpen\}/);
+});
+
+test('registry restore times out instead of hanging playback', async () => {
+  const { api } = boot({
+    readEntry: () => new Promise(() => {}),
+  });
+  api.markEncryptedMediaCached('asset');
+  const started = Date.now();
+  assert.equal(await api.restoreHtmlPlaybackKey('asset'), 'timeout');
+  assert.ok(Date.now() - started >= 4_500);
+  assert.equal(api.htmlPlaybackEncryption('asset'), null);
+});
+
+test('offline restore retries are bounded, logged to SD, and never use the bridge', () => {
+  const hook = read('src/hooks/useHtmlPlaybackEncryption.ts');
+  const hdLog = read('src/services/hdKeyLog.ts');
+  const display = read('src/pages/display/HD226Display.tsx');
+  const logsApi = read('src/services/deviceLogsApi.ts');
+  const media = read('src/services/mediaEncryption.ts');
+  assert.match(hook, /HTML_KEY_RESTORE_MAX_ATTEMPTS = 6/);
+  assert.match(hook, /HTML_KEY_RESTORE_BACKOFF_MS = \[1_000, 2_000, 4_000, 8_000, 8_000\]/);
+  assert.match(hook, /attempt >= HTML_KEY_RESTORE_MAX_ATTEMPTS/);
+  assert.match(hook, /RETRY_EXHAUSTED/);
+  assert.doesNotMatch(hook, /setInterval/);
+  assert.match(media, /REGISTRY_READ_TIMEOUT_MS = 5_000/);
+  assert.match(media, /return 'timeout'/);
+  assert.match(hdLog, /SD:\/perform6-hd-key\.log/);
+  assert.match(hdLog, /HD_KEY_LOG_MAX_CHARS = 60_000/);
+  assert.match(hdLog, /HD_KEY_LOG_KEEP_CHARS = 30_000/);
+  assert.match(hdLog, /secretLogged=0/);
+  assert.doesNotMatch(hdLog, /perform6-led\.log/);
+  assert.doesNotMatch(hdLog, /getSharedMessagePort|PostBSMessage/);
+  assert.match(hdLog, /SECRET_PATTERN = \/keyHex\|ivHex\|EncryptionKey\/i/);
+  assert.match(display, /left: '1.25rem'/);
+  assert.match(display, /Restoring playback key/);
+  assert.match(logsApi, /readHdKeyLogUploadEntries/);
+  assert.match(logsApi, /trimHdKeyLogUploaded/);
+  assert.match(logsApi, /loggedAt: entry.loggedAt/);
+});
+
+test('HD key log cap keeps the newest tail and upload parser preserves original timestamps', async () => {
+  const logCode = ts.transpileModule(read('src/services/hdKeyLog.ts'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const files = new Map();
+  const context = {
+    exports: {},
+    Date,
+    require(id) {
+      if (id === '../platform/brightSignNode') {
+        return {
+          toNodeSdPath: (sdPath) => sdPath.replace('SD:/', '/storage/sd/'),
+          getNodeFs: () => ({
+            existsSync: (path) => files.has(path),
+            readFileSync: (path) => files.get(path) ?? '',
+            writeFileSync: (path, data) => files.set(path, String(data)),
+          }),
+        };
+      }
+      throw new Error(`unexpected require ${id}`);
+    },
+  };
+  vm.runInNewContext(logCode, context);
+  const api = context.exports;
+  const capped = api.capHdKeyLogText(`${'a'.repeat(60_001)}`);
+  assert.equal(capped.length, 30_000);
+  const line = api.formatHdKeyLogLine(
+    { state: 'TIMEOUT', asset: 'day-27', attempt: 2, maxAttempts: 6 },
+    '2026-12-19T08:14:22.031Z',
+  );
+  assert.equal(
+    line,
+    '2026-12-19T08:14:22.031Z|HD226|MEDIA|HD_KEY|state=TIMEOUT|asset=day-27|attempt=2/6|secretLogged=0',
+  );
+  const parsed = api.parseHdKeyLogLine(line);
+  assert.equal(parsed.loggedAt, '2026-12-19T08:14:22.031Z');
+  assert.match(parsed.message, /^\[Perform6\] HD226\|MEDIA\|HD_KEY\|state=TIMEOUT/);
+  api.appendHdKeyLog({ state: 'KEY_MISSING', asset: 'day-27', attempt: 6, maxAttempts: 6 });
+  api.appendHdKeyLog({ state: 'RETRY_EXHAUSTED', asset: 'day-27', attempt: 6, reason: 'KEY_MISSING' });
+  const uploaded = api.readHdKeyLogUploadEntries();
+  assert.equal(uploaded.length, 2);
+  api.trimHdKeyLogUploaded([uploaded[0].line]);
+  assert.equal(api.readHdKeyLogUploadEntries().length, 1);
+  assert.equal(api.readHdKeyLogUploadEntries()[0].message.includes('RETRY_EXHAUSTED'), true);
 });

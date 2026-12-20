@@ -3,6 +3,8 @@ import { useRuntimeStore } from '../stores/runtimeStore';
 import { useVideoPlaybackTelemetry } from '../hooks/useVideoPlaybackTelemetry';
 import { safeHtmlVideoSrc } from '../services/playbackSrc';
 import { useHtmlPlaybackEncryption } from '../hooks/useHtmlPlaybackEncryption';
+import { appendHdKeyLog } from '../services/hdKeyLog';
+import { encryptionAssetId } from '../services/mediaEncryption';
 
 interface DisplayVideoPlayerProps {
   src: string | null;
@@ -92,15 +94,35 @@ export function DisplayVideoPlayer({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !playSrc || !onPresented) return;
+    if (!video || !playSrc) return;
 
     const markPresented = () => {
-      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) onPresented();
+      if (onPresented && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        onPresented();
+      }
+    };
+    const markVideoError = () => {
+      const assetId = encryptionAssetId(resolvedMediaVersionId) || resolvedMediaVersionId;
+      if (!assetId) return;
+      appendHdKeyLog({ state: 'VIDEO_ERROR', asset: assetId });
+      console.warn('[Perform6] MEDIA|HD_KEY|state=VIDEO_ERROR', {
+        mediaVersionId: assetId,
+        secretLogged: 0,
+      });
+      window.dispatchEvent(
+        new CustomEvent('perform6-hd-video-error', {
+          detail: { mediaVersionId: assetId },
+        }),
+      );
     };
     video.addEventListener('playing', markPresented);
+    video.addEventListener('error', markVideoError);
     if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) markPresented();
-    return () => video.removeEventListener('playing', markPresented);
-  }, [onPresented, playSrc]);
+    return () => {
+      video.removeEventListener('playing', markPresented);
+      video.removeEventListener('error', markVideoError);
+    };
+  }, [onPresented, playSrc, resolvedMediaVersionId]);
 
   useEffect(() => {
     const video = videoRef.current;

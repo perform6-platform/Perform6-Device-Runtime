@@ -72,8 +72,13 @@ BrightSignOS version as well as the package version.
    online, unplugged, and after an offline reboot. Bluefin should pause during
    the session and resume `DEFAULT` on return to the menu.
 4. If direct read fails, capture the asset ID and sanitized outcome
-   (`registry-unavailable`, `key-missing`, or `key-invalid`). A missing SD source
-   is reported separately as `file-unavailable`. Do not add a bridge fallback.
+   (`TIMEOUT`, `REGISTRY_UNAVAILABLE`, `KEY_MISSING`, `KEY_INVALID`,
+   `RETRY_EXHAUSTED`, or `VIDEO_ERROR`). A missing SD source is reported
+   separately as `FILE_UNAVAILABLE`. Confirm `SD:/perform6-hd-key.log` recorded
+   the same code with the original timestamp, the HD226 left-bottom modal showed
+   it while the logo remained, and reconnect uploaded those lines to Device Logs.
+   Do not add a bridge fallback. After 6 failed registry reads, confirm the
+   player stops retrying and stays on the logo.
 
 Any failure blocks production approval for that hardware/edition. A pass on one
 XT2145 edition does not replace the smoke test on the other edition, although

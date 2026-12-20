@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { safeHtmlVideoSrc } from '../../services/playbackSrc';
 import { useVideoPlaybackTelemetry } from '../../hooks/useVideoPlaybackTelemetry';
 import { useHtmlPlaybackEncryption } from '../../hooks/useHtmlPlaybackEncryption';
+import { appendHdKeyLog } from '../../services/hdKeyLog';
+import { encryptionAssetId } from '../../services/mediaEncryption';
 
 type HomeHeroVideoProps = {
   src: string | null;
@@ -61,14 +63,26 @@ export function HomeHeroVideo({
       void video.play().catch(() => {});
     }
 
+    const markVideoError = () => {
+      const assetId = encryptionAssetId(mediaVersionId) || mediaVersionId;
+      if (!assetId) return;
+      appendHdKeyLog({ state: 'VIDEO_ERROR', asset: assetId });
+      console.warn('[Perform6] MEDIA|HD_KEY|state=VIDEO_ERROR', {
+        mediaVersionId: assetId,
+        secretLogged: 0,
+      });
+    };
+    video.addEventListener('error', markVideoError);
+
     return () => {
       video.pause();
+      video.removeEventListener('error', markVideoError);
       video.removeAttribute('src');
       video.removeAttribute('EncryptionAlgorithm');
       video.removeAttribute('EncryptionKey');
       video.load();
     };
-  }, [encryption?.algorithm, encryption?.keyAndIvHex, paused, playSrc]);
+  }, [encryption?.algorithm, encryption?.keyAndIvHex, mediaVersionId, paused, playSrc]);
 
   return (
     <div
