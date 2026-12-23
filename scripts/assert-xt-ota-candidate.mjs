@@ -884,8 +884,19 @@ reviewedProbeHashesByVersion['1.5.90'] = offlineHtmlKeyRuntimeHashes;
 reviewedProbeHashesByVersion['2.1.15'] = offlineHtmlKeyRuntimeHashes;
 reviewedProbeHashesByVersion['1.5.91'] = offlineHtmlKeyRuntimeHashes;
 reviewedProbeHashesByVersion['2.1.16'] = offlineHtmlKeyRuntimeHashes;
+// HD226 cold-boot recovery: preserve the reviewed OTA/cache surface while
+// adding a local BrightScript registry fallback and store acknowledgement.
+const hdKeyBridgeRuntimeHashes = {
+  ...offlineHtmlKeyRuntimeHashes,
+  'brightsign/autorun.brs': 'afe5c1d42b501da61c0a9c293c6b51135444de3fb8166f6c37f9b053e49d8711',
+  'src/hooks/useHtmlPlaybackEncryption.ts': '4b526295805e6eb4ae50bebb240b17a03c39847e524176bc89c817bd38f88187',
+  'src/services/mediaEncryption.ts': '9c7262d0f94f114fa5841f32f8028d77a2c4554eb44fdc97e96e7faa79a39175',
+};
+reviewedProbeHashesByVersion['1.5.92'] = hdKeyBridgeRuntimeHashes;
+reviewedProbeHashesByVersion['2.1.17'] = hdKeyBridgeRuntimeHashes;
 const reviewedProbeHashes = reviewedProbeHashesByVersion[version];
-const offlineHtmlKeyRelease = reviewedProbeHashes === offlineHtmlKeyRuntimeHashes;
+const offlineHtmlKeyRelease = reviewedProbeHashes === offlineHtmlKeyRuntimeHashes ||
+  reviewedProbeHashes === hdKeyBridgeRuntimeHashes;
 const dormantProbe = reviewedProbeHashes != null;
 const allowedRuntimeDelta = new Set(dormantProbe ? Object.keys(reviewedProbeHashes) : [
   'src/services/assetPoolBootstrap.ts',
@@ -1066,9 +1077,9 @@ const manifest = JSON.parse(
 if (manifest.profile !== 'XT2145' || manifest.version !== version) {
   fail(`manifest identity mismatch: ${manifest.profile ?? '?'} ${manifest.version ?? '?'}`);
 }
-const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '1.5.90' || version === '1.5.91'
+const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '1.5.90' || version === '1.5.91' || version === '1.5.92'
   ? 'fitness'
-  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' || version === '2.1.15' || version === '2.1.16'
+  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' || version === '2.1.15' || version === '2.1.16' || version === '2.1.17'
     ? 'golf'
     : null;
 if (expectedEdition && manifest.edition !== expectedEdition) {

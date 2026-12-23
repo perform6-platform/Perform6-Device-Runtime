@@ -54,7 +54,7 @@ version, facility timezone, start/end time, and relevant Portal/device logs.
 5. Reinsert the same card and confirm playback and later synchronization still
    work. Do not format, duplicate, or reuse the card as another player.
 
-### Bridge-free recovery after a cold start
+### Cold-start key recovery
 
 Use the same registered player and SD card for the entire check. Record its
 BrightSignOS version as well as the package version.
@@ -77,8 +77,12 @@ BrightSignOS version as well as the package version.
    separately as `FILE_UNAVAILABLE`. Confirm `SD:/perform6-hd-key.log` recorded
    the same code with the original timestamp, the HD226 left-bottom modal showed
    it while the logo remained, and reconnect uploaded those lines to Device Logs.
-   Do not add a bridge fallback. After 6 failed registry reads, confirm the
-   player stops retrying and stays on the logo.
+   The HTML runtime first attempts the documented registry API. On HD226 only,
+   autorun then reads the same registry record through `roRegistrySection` and
+   returns the selected key over the existing local message port. Confirm the
+   key-store acknowledgement is `stored-readback-ok` and successful cold boot
+   reports `source=autorun-registry`. After 6 failed recovery attempts, confirm
+   the player stops retrying and stays on the logo.
 
 Any failure blocks production approval for that hardware/edition. A pass on one
 XT2145 edition does not replace the smoke test on the other edition, although

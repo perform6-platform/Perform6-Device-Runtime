@@ -5,6 +5,7 @@ import {
   encryptionAssetId,
   htmlPlaybackEncryption,
   restoreHtmlPlaybackKey,
+  restoreHtmlPlaybackKeyViaAutorun,
   type RestoreResult,
 } from '../services/mediaEncryption';
 import { toBrightSignSdPath } from '../services/playbackSrc';
@@ -72,7 +73,12 @@ export function useHtmlPlaybackEncryption(
         attempt,
         maxAttempts: HTML_KEY_RESTORE_MAX_ATTEMPTS,
       });
-      void restoreHtmlPlaybackKey(encryptedId).then((result) => {
+      void restoreHtmlPlaybackKey(encryptedId).then(async (directResult) => {
+        if (!active) return;
+        const result =
+          directResult !== 'ready' && runtimeConfig.hardwareProfile === 'HD226'
+            ? await restoreHtmlPlaybackKeyViaAutorun(encryptedId)
+            : directResult;
         if (!active) return;
         if (result === 'ready') {
           appendHdKeyLog({
@@ -80,7 +86,7 @@ export function useHtmlPlaybackEncryption(
             asset: encryptedId,
             attempt,
             maxAttempts: HTML_KEY_RESTORE_MAX_ATTEMPTS,
-            source: 'registry',
+            source: directResult === 'ready' ? 'html-registry' : 'autorun-registry',
           });
           console.info('[Perform6] MEDIA|HD_KEY|state=READY', {
             mediaVersionId: encryptedId,

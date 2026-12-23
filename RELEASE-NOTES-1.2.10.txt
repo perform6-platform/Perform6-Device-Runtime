@@ -1,0 +1,27 @@
+Perform6 HD226 Runtime 1.2.10
+
+HD226 offline cold-boot recovery candidate
+
+- Confirms online encryption-key persistence through a BrightScript registry
+  write, flush, and readback acknowledgement.
+- When the HTML registry API cannot restore a selected key after a cold boot,
+  requests that one key from the existing BrightScript registry reader over
+  the existing local message port.
+- Keeps recovered key material in process memory only. Keys are not written to
+  SD, browser storage, Portal logs, or network requests.
+- Rejects mismatched, missing, malformed, and unsupported key responses and
+  leaves encrypted playback fail-closed.
+- Retains the bounded retry, offline status display, durable sanitized error
+  log, and upload-on-reconnection diagnostics introduced in 1.2.9.
+- Does not change pairing, schedules, cached media, media eviction, OTA
+  manifests, OTA staging, atomic package installation, or reboot handling.
+
+Validation
+
+- Production runtime validation: PASS
+- HD226 package validation: PASS
+- POSIX ZIP paths: PASS
+- Offline schedule and local-midnight rollover tests: PASS
+- Encryption and key-isolation tests: PASS
+- OTA replacement and single-message-port regression tests: PASS
+- Physical HD226 cold-boot validation remains required on one canary player.
