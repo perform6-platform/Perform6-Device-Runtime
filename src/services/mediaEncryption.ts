@@ -1,4 +1,4 @@
-import { getSharedMessagePort } from '../platform/bsMessagePort';
+import { getSharedMessagePort, subscribeBsMessages } from '../platform/bsMessagePort';
 import type { SyncMediaItem } from '../shared/types/api';
 
 const META_KEY = 'perform6-encrypted-media-v1';
@@ -25,7 +25,13 @@ export type RestoreResult =
   | 'registry-unavailable'
   | 'timeout';
 const pendingPlaybackKeyReads = new Map<string, Promise<RestoreResult>>();
+const pendingAutorunKeyReads = new Map<string, Promise<RestoreResult>>();
 export const REGISTRY_READ_TIMEOUT_MS = 5_000;
+export const AUTORUN_KEY_READ_TIMEOUT_MS = 3_000;
+
+let nativeRequestSequence = 0;
+let storeResultListenerReady = false;
+const pendingNativeStoreRequests = new Map<string, string>();
 
 type BrightSignRegistry = { read(section: string, key: string): Promise<string> };
 
@@ -65,6 +71,7 @@ function writeMap(map: EncryptionMap): void {
  */
 export function stageEncryptedMediaKeys(items: SyncMediaItem[]): void {
   const port = getSharedMessagePort();
+  ensureStoreResultListener();
   const map = readMap();
   for (const item of items) {
     const encryption = item.encryption;
@@ -102,8 +109,15 @@ export function stageEncryptedMediaKeys(items: SyncMediaItem[]): void {
       continue;
     }
     try {
+      const requestId = nextNativeRequestId('store');
+      pendingNativeStoreRequests.set(requestId, item.mediaVersionId.toLowerCase());
+      if (pendingNativeStoreRequests.size > 512) {
+        const oldest = pendingNativeStoreRequests.keys().next().value as string | undefined;
+        if (oldest) pendingNativeStoreRequests.delete(oldest);
+      }
       port.PostBSMessage({
         type: 'p6-media-key-store',
+        requestId,
         assetId: item.mediaVersionId,
         algorithm: 'AesCtr',
         keyHex: encryption.keyHex,
@@ -122,6 +136,36 @@ export function stageEncryptedMediaKeys(items: SyncMediaItem[]): void {
     }
   }
   writeMap(map);
+}
+
+function ensureStoreResultListener(): void {
+  if (storeResultListenerReady) return;
+  storeResultListenerReady = true;
+  subscribeBsMessages((event) => {
+    const data = event?.data as Record<string, unknown> | undefined;
+    if (String(data?.type ?? '') !== 'p6-media-key-store-result') return;
+    const requestId = String(data?.requestId ?? '');
+    const expectedAsset = pendingNativeStoreRequests.get(requestId);
+    if (!expectedAsset) return;
+    pendingNativeStoreRequests.delete(requestId);
+    const assetId = String(data?.assetId ?? '');
+    const stored = assetId === expectedAsset && String(data?.state ?? '') === 'stored';
+    console.info('[Perform6] MEDIA|KEY_STORE_ACK', {
+      mediaVersionId: expectedAsset,
+      stored,
+      secretLogged: 0,
+    });
+    window.dispatchEvent(
+      new CustomEvent('perform6-encryption-key-persisted', {
+        detail: { mediaVersionId: expectedAsset, stored },
+      }),
+    );
+  });
+}
+
+function nextNativeRequestId(operation: 'store' | 'read'): string {
+  nativeRequestSequence = (nativeRequestSequence + 1) % 1_000_000;
+  return `p6-${operation}-${Date.now().toString(36)}-${nativeRequestSequence.toString(36)}`;
 }
 
 export function encryptionAssetId(mediaVersionId: string | null | undefined): string {
@@ -257,6 +301,93 @@ export function restoreHtmlPlaybackKey(mediaVersionId: string): Promise<RestoreR
   return request;
 }
 
+/**
+ * HD226 cold-boot fallback. BrightScript owns the field-proven registry write
+ * and readback path, so ask autorun for exactly one selected asset when the
+ * HtmlWidget registry API cannot restore it directly. Key material crosses
+ * only the existing local message port and remains process-memory only.
+ */
+export function restoreHtmlPlaybackKeyViaAutorun(
+  mediaVersionId: string,
+): Promise<RestoreResult> {
+  if (!validId(mediaVersionId) || !encryptionAssetId(mediaVersionId)) {
+    return Promise.resolve('not-encrypted');
+  }
+  if (htmlPlaybackKeys.has(mediaVersionId)) return Promise.resolve('ready');
+  const pending = pendingAutorunKeyReads.get(mediaVersionId);
+  if (pending) return pending;
+
+  const request = new Promise<RestoreResult>((resolve) => {
+    const port = getSharedMessagePort();
+    if (!port) {
+      resolve('registry-unavailable');
+      return;
+    }
+
+    const requestId = nextNativeRequestId('read');
+    let settled = false;
+    let unsubscribe = () => {};
+    const finish = (result: RestoreResult) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      unsubscribe();
+      resolve(result);
+    };
+    const timer = window.setTimeout(
+      () => finish('timeout'),
+      AUTORUN_KEY_READ_TIMEOUT_MS,
+    );
+
+    unsubscribe = subscribeBsMessages((event) => {
+      const data = event?.data as Record<string, unknown> | undefined;
+      if (String(data?.type ?? '') !== 'p6-media-key-response') return;
+      if (String(data?.requestId ?? '') !== requestId) return;
+      if (String(data?.assetId ?? '') !== mediaVersionId.toLowerCase()) {
+        finish('key-invalid');
+        return;
+      }
+
+      const state = String(data?.state ?? '');
+      if (state !== 'ready') {
+        finish(state === 'missing' ? 'key-missing' : 'registry-unavailable');
+        return;
+      }
+
+      const keyHex = String(data?.keyHex ?? '');
+      const ivHex = String(data?.ivHex ?? '');
+      // Clear the mutable message object immediately after copying. Never log it.
+      data!.keyHex = '';
+      data!.ivHex = '';
+      if (!validHex16(keyHex) || !validHex16(ivHex)) {
+        finish('key-invalid');
+        return;
+      }
+      htmlPlaybackKeys.set(mediaVersionId, {
+        algorithm: 'AesCtr',
+        keyAndIvHex: keyHex + ivHex,
+      });
+      finish('ready');
+    });
+
+    try {
+      port.PostBSMessage({
+        type: 'p6-media-key-request',
+        requestId,
+        assetId: mediaVersionId.toLowerCase(),
+      });
+    } catch {
+      finish('registry-unavailable');
+    }
+  }).finally(() => {
+    if (pendingAutorunKeyReads.get(mediaVersionId) === request) {
+      pendingAutorunKeyReads.delete(mediaVersionId);
+    }
+  });
+  pendingAutorunKeyReads.set(mediaVersionId, request);
+  return request;
+}
+
 /** Mark only after AssetPool download and realization have both succeeded. */
 export function markEncryptedMediaCached(mediaVersionId: string): void {
   if (!validId(mediaVersionId)) return;
@@ -279,6 +410,7 @@ export function clearEncryptedMediaCached(mediaVersionIds: string[]): void {
     delete map[id];
     htmlPlaybackKeys.delete(id);
     pendingPlaybackKeyReads.delete(id);
+    pendingAutorunKeyReads.delete(id);
   }
   writeMap(map);
 }

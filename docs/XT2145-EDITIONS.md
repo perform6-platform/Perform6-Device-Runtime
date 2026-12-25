@@ -6,11 +6,11 @@ mode and does not change the physical hardware profile.
 
 | Edition | Current build candidate | Build command | Release channel |
 | --- | --- | --- | --- |
-| Fitness | 1.5.91 | `npm run release:zip:xt2145:fitness` | `xt2145-fitness` |
-| Golf | 2.1.16 | `npm run release:zip:xt2145:golf` | `xt2145-golf` |
+| Fitness | 1.5.92 | `npm run release:zip:xt2145:fitness` | `xt2145-fitness` |
+| Golf | 2.1.17 | `npm run release:zip:xt2145:golf` | `xt2145-golf` |
 
 Use `npm run validate:production-runtime` to build both candidates and HD226
-1.2.9 locally with all package gates enabled and R2 upload disabled. A passing
+1.2.10 locally with all package gates enabled and R2 upload disabled. A passing
 package still needs the [real-player checks](./REAL-PLAYER-VALIDATION.md).
 
 Both packages retain `XT2145` in `perform6-profile.txt`. Their release

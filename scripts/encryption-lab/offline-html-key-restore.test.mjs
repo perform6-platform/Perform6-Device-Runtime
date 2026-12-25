@@ -15,19 +15,36 @@ const record = (overrides = {}) => JSON.stringify({
   version: 1, algorithm: 'AesCtr', keyHex: fixtureKey, ivHex: fixtureIv, ...overrides,
 });
 
-function boot({ storage = new Map(), readEntry, online = false } = {}) {
+function boot({ storage = new Map(), readEntry, online = false, autorunRead } = {}) {
   const reads = [];
   const posts = [];
   const logs = [];
   let moduleLoads = 0;
+  const listeners = [];
   const context = {
     exports: {},
     require(id) {
       if (id === '../platform/bsMessagePort') {
         return {
           getSharedMessagePort() {
-            assert.ok(online, 'offline restoration must never use the bridge');
-            return { PostBSMessage: (message) => posts.push(message.type) };
+            assert.ok(online || autorunRead, 'message port must be explicitly enabled by the test');
+            return {
+              PostBSMessage(message) {
+                posts.push(message.type);
+                if (message.type !== 'p6-media-key-request' || !autorunRead) return;
+                const response = autorunRead(message);
+                queueMicrotask(() => {
+                  for (const listener of listeners) listener({ data: response });
+                });
+              },
+            };
+          },
+          subscribeBsMessages(listener) {
+            listeners.push(listener);
+            return () => {
+              const index = listeners.indexOf(listener);
+              if (index >= 0) listeners.splice(index, 1);
+            };
           },
         };
       }
@@ -45,7 +62,7 @@ function boot({ storage = new Map(), readEntry, online = false } = {}) {
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
     },
-    window: { dispatchEvent() {} },
+    window: { dispatchEvent() {}, setTimeout, clearTimeout },
     CustomEvent: class {},
     console: { info: (...args) => logs.push(args), warn: (...args) => logs.push(args) },
     setTimeout,
@@ -158,6 +175,40 @@ test('a late read cannot repopulate an evicted asset, even if its ID is reused',
   assert.equal(api.htmlPlaybackEncryption('asset'), null);
 });
 
+test('HD226 fallback retrieves only the selected key through the existing local message port', async () => {
+  const { api, posts } = boot({
+    autorunRead: (message) => ({
+      type: 'p6-media-key-response',
+      requestId: message.requestId,
+      assetId: message.assetId,
+      state: 'ready',
+      algorithm: 'AesCtr',
+      keyHex: fixtureKey,
+      ivHex: fixtureIv,
+    }),
+  });
+  api.markEncryptedMediaCached('day-27');
+  assert.equal(await api.restoreHtmlPlaybackKeyViaAutorun('day-27'), 'ready');
+  assert.equal(api.htmlPlaybackEncryption('day-27')?.keyAndIvHex, fixtureKey + fixtureIv);
+  assert.deepEqual(posts, ['p6-media-key-request']);
+});
+
+test('HD226 fallback rejects a mismatched asset response and remains fail-closed', async () => {
+  const { api } = boot({
+    autorunRead: (message) => ({
+      type: 'p6-media-key-response',
+      requestId: message.requestId,
+      assetId: 'different-asset',
+      state: 'ready',
+      keyHex: fixtureKey,
+      ivHex: fixtureIv,
+    }),
+  });
+  api.markEncryptedMediaCached('day-27');
+  assert.equal(await api.restoreHtmlPlaybackKeyViaAutorun('day-27'), 'key-invalid');
+  assert.equal(api.htmlPlaybackEncryption('day-27'), null);
+});
+
 test('both HTML surfaces wait for a key before assigning src and Bluefin still pauses in a session', () => {
   const hook = read('src/hooks/useHtmlPlaybackEncryption.ts');
   assert.match(hook, /if \(!needsKey \|\| !src \|\| !toBrightSignSdPath\(src\)\.startsWith\('SD:\/'\)\) return/);
@@ -184,7 +235,7 @@ test('registry restore times out instead of hanging playback', async () => {
   assert.equal(api.htmlPlaybackEncryption('asset'), null);
 });
 
-test('offline restore retries are bounded, logged to SD, and never use the bridge', () => {
+test('offline restore retries are bounded and HD226 uses only the existing local bridge fallback', () => {
   const hook = read('src/hooks/useHtmlPlaybackEncryption.ts');
   const hdLog = read('src/services/hdKeyLog.ts');
   const display = read('src/pages/display/HD226Display.tsx');
@@ -197,6 +248,12 @@ test('offline restore retries are bounded, logged to SD, and never use the bridg
   assert.doesNotMatch(hook, /setInterval/);
   assert.match(media, /REGISTRY_READ_TIMEOUT_MS = 5_000/);
   assert.match(media, /return 'timeout'/);
+  assert.match(media, /type: 'p6-media-key-request'/);
+  assert.match(media, /type: 'p6-media-key-store'/);
+  assert.match(media, /subscribeBsMessages/);
+  assert.match(hook, /runtimeConfig\.hardwareProfile === 'HD226'/);
+  assert.match(read('brightsign/autorun.brs'), /HandleP6MediaKeyRequest/);
+  assert.match(read('brightsign/autorun.brs'), /p6-media-key-response/);
   assert.match(hdLog, /SD:\/perform6-hd-key\.log/);
   assert.match(hdLog, /HD_KEY_LOG_MAX_CHARS = 60_000/);
   assert.match(hdLog, /HD_KEY_LOG_KEEP_CHARS = 30_000/);

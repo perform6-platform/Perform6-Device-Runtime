@@ -57,8 +57,28 @@ function assertAutorun() {
   const isBounded151Probe =
     text.includes('requestId <> "probe_1_5_51"') &&
     text.includes('P6RestoreEncryptedPlaybackProbe(st, "timeout")');
-  const maxLines = isBounded151Probe ? 3900 : 3700;
+  const isHdKeyBridge =
+    text.includes('Sub HandleP6MediaKeyRequest(payload as Object, states as Object)') &&
+    text.includes('MEDIA|KEY_READ|state=delivered-local');
+  // The reviewed HD226 recovery handler adds one bounded registry read and one
+  // local reply on the existing port. It does not add workers or OTA/storage I/O.
+  const maxLines = isBounded151Probe ? 3900 : isHdKeyBridge ? 3800 : 3700;
   if (lines > maxLines) fail(`autorun still too thick (${lines} lines) — expected <${maxLines}`);
+  if (isHdKeyBridge) {
+    const start = text.indexOf('Sub HandleP6MediaKeyRequest');
+    const end = text.indexOf('End Sub', start);
+    const handler = text.slice(start, end);
+    for (const banned of ['WriteAsciiFile', 'DeleteFile', 'HandleLedOta', 'Reboot', 'roUrlTransfer']) {
+      if (handler.includes(banned)) fail(`HD key bridge must not contain ${banned}`);
+    }
+    for (const required of [
+      'P6ReadPlaybackKeyRecord(assetId)',
+      'p6-media-key-response',
+      'secretLogged=0',
+    ]) {
+      if (!handler.includes(required)) fail(`HD key bridge missing ${required}`);
+    }
+  }
   for (const needle of [
     'BA-style zones',
     'NORMAL PATH: JS PostBSMessage',
