@@ -29,7 +29,7 @@ test('encrypted cache identity is reported separately and marked only after succ
   assert.match(sync, /encryptedCachedMediaVersionIds:/);
   assert.match(syncEngine, /encryptedCachedMediaVersionIds\(verifiedCachedIds\)/);
   const firstMark = syncEngine.indexOf('markEncryptedMediaCached(item.mediaVersionId)');
-  assert.ok(firstMark > syncEngine.indexOf('downloaded.includes(item.mediaVersionId)'));
+  assert.ok(firstMark > syncEngine.indexOf('isPlayableMedia(item.mediaVersionId, item.fileSize)'));
   assert.doesNotMatch(mediaEncryption.match(/export function stageEncryptedMediaKeys[\s\S]*?\n\}/)?.[0] ?? '', /map\[item\.mediaVersionId\] =/);
 });
 

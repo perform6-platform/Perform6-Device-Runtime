@@ -892,11 +892,31 @@ const hdKeyBridgeRuntimeHashes = {
   'src/hooks/useHtmlPlaybackEncryption.ts': '4b526295805e6eb4ae50bebb240b17a03c39847e524176bc89c817bd38f88187',
   'src/services/mediaEncryption.ts': '9c7262d0f94f114fa5841f32f8028d77a2c4554eb44fdc97e96e7faa79a39175',
 };
-reviewedProbeHashesByVersion['1.5.92'] = hdKeyBridgeRuntimeHashes;
-reviewedProbeHashesByVersion['2.1.17'] = hdKeyBridgeRuntimeHashes;
+// Playable-cache / single-flight sync: pin the current reviewed runtime for
+// the 1.5.92 / 2.1.17 candidates without changing encryption or OTA surfaces.
+const playableCacheRuntimeHashes = {
+  ...hdKeyBridgeRuntimeHashes,
+  'src/contexts/RuntimeContext.tsx':
+    'f688b09386b6cd48ee3542de411d7642ff0f135d38672805d88a29c09a954f41',
+  'src/services/media.ts':
+    '995fae42bca32581921b55ca93ea0ba4ccd1aa4bb02830b345db7cf26f610de1',
+  'src/services/mediaAssetPool.ts':
+    'e746cedbb66c3e970d51ae1c930144324da71dcdcdf50b4ac1dbd9beb4639623',
+  'src/services/mediaRealize.ts':
+    '3ead2db12e41a1b4c499ec6aa7ae9cb4a7e9373a82fb456b58586d715df09ae1',
+  'src/services/sdCacheBridge.ts':
+    'e0a762ebce2b1f3cdaa80d49c2d64f34a0633a4dbe072a946c85388a044646bd',
+  'src/services/syncEngine.ts':
+    '4c69a6dcd6cddc29856e78bbd8b6d2f22d6c5216e7a75dbec2f43432b81be0fd',
+  'src/shared/types/api.ts':
+    'e484687ca4ac3cf9c6065f2678820f83e056f0a60e4cfc43a62681bbae6124b2',
+};
+reviewedProbeHashesByVersion['1.5.92'] = playableCacheRuntimeHashes;
+reviewedProbeHashesByVersion['2.1.17'] = playableCacheRuntimeHashes;
 const reviewedProbeHashes = reviewedProbeHashesByVersion[version];
 const offlineHtmlKeyRelease = reviewedProbeHashes === offlineHtmlKeyRuntimeHashes ||
-  reviewedProbeHashes === hdKeyBridgeRuntimeHashes;
+  reviewedProbeHashes === hdKeyBridgeRuntimeHashes ||
+  reviewedProbeHashes === playableCacheRuntimeHashes;
 const dormantProbe = reviewedProbeHashes != null;
 const allowedRuntimeDelta = new Set(dormantProbe ? Object.keys(reviewedProbeHashes) : [
   'src/services/assetPoolBootstrap.ts',

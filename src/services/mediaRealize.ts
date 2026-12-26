@@ -64,12 +64,20 @@ function ensureMediaStoreDir(): void {
   }
 }
 
-function mediaFileExists(fileName: string): boolean {
+function mediaFileExists(
+  fileName: string,
+  expectedBytes?: number | string | null,
+): boolean {
   const fs = getNodeFs();
   if (!fs) return false;
   const path = `${MEDIA_STORE_NODE}/${fileName}`;
   try {
-    return fs.existsSync(path) && fs.statSync(path).size > 0;
+    if (!fs.existsSync(path)) return false;
+    const size = Number(fs.statSync(path).size) || 0;
+    if (!(size > 0)) return false;
+    const expected = expectedBytes != null ? Number(expectedBytes) : NaN;
+    if (Number.isFinite(expected) && expected > 0 && size !== expected) return false;
+    return true;
   } catch {
     return false;
   }
@@ -141,7 +149,7 @@ export async function realizeMediaAssetsViaRealizer(
   const needRealize: SyncMediaItem[] = [];
   for (const item of items) {
     const name = cacheNameFor(resolveMediaFileUrl(item.fileUrl));
-    if (mediaFileExists(name)) {
+    if (mediaFileExists(name, item.fileSize)) {
       markSdCached(item.mediaVersionId, item.fileUrl);
       markSdDownloadConfirmed(item.mediaVersionId);
       emitSdCacheProgress({
@@ -193,7 +201,7 @@ export async function realizeMediaAssetsViaRealizer(
 
   for (const item of needRealize) {
     const name = cacheNameFor(resolveMediaFileUrl(item.fileUrl));
-    if (mediaFileExists(name)) {
+    if (mediaFileExists(name, item.fileSize)) {
       markSdCached(item.mediaVersionId, item.fileUrl);
       markSdDownloadConfirmed(item.mediaVersionId);
       emitSdCacheProgress({

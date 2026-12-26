@@ -17,9 +17,9 @@ import { applyOtaUpdate } from './otaApply';
 import { flushDeviceLogs } from './deviceLogsApi';
 import {
   clearSdCached,
-  getConfirmedCachedMediaVersionIds,
   getSdCachedUrl,
-  hasSdCachedMedia,
+  isPlayableMedia,
+  isTransientMediaBusyError,
   listSdCachedMediaVersionIds,
   reconcileSdCacheMarksFromDisk,
   reconcileEncryptedSdRepresentations,
@@ -124,14 +124,13 @@ export async function runSyncEngine(
       ...new Set([...getCachedMediaVersionIds(), ...listSdCachedMediaVersionIds()]),
     ];
     // Only advertise an extension-bearing realized file as playback-ready.
-    // Pool-only marks from <=1.5.14 must be returned by sync-check once more so
-    // AssetRealizer can expose them without re-downloading their hash objects.
-    const verifiedCachedIds = getConfirmedCachedMediaVersionIds().filter(
-      (id) => Boolean(getSdCachedUrl(id)) && claimedIds.includes(id),
-    );
+    // Pool-only marks must be returned by sync-check once more so AssetRealizer
+    // can expose them without re-downloading their hash objects.
+    const verifiedCachedIds = claimedIds.filter((id) => isPlayableMedia(id));
     for (const id of claimedIds) {
-      if (!hasSdCachedMedia(id) || !verifiedCachedIds.includes(id)) {
-        removeCachedMediaVersionIds([id]);
+      if (verifiedCachedIds.includes(id)) continue;
+      removeCachedMediaVersionIds([id]);
+      if (getSdCachedUrl(id) && !isPlayableMedia(id)) {
         clearSdCached([id]);
       }
     }
@@ -334,8 +333,6 @@ export async function runSyncEngine(
     });
 
     const downloadStart = Date.now();
-    let succeeded: string[] = [];
-    let downloaded: string[] = [];
     let failed: string[] = [];
 
     const progressLastSentMs = new Map<string, number>();
@@ -349,7 +346,26 @@ export async function runSyncEngine(
       const batch = await downloadMediaBatchToSd(
         mediaItems,
         async (progress) => {
-          if (progress.status === 'done') {
+          if (progress.status === 'done' || progress.status === 'skip') {
+            if (!isPlayableMedia(progress.mediaVersionId, progress.totalBytes)) {
+              try {
+                await reportDownloadProgress(auth, {
+                  syncJobId: syncData.syncJobId,
+                  mediaVersionId: progress.mediaVersionId,
+                  bytesDownloaded: String(Math.max(0, progress.bytesDownloaded)),
+                  totalBytes:
+                    progress.totalBytes != null
+                      ? String(progress.totalBytes)
+                      : undefined,
+                  phase: 'REALIZING',
+                  doneCount: progress.doneCount,
+                  totalCount: progress.totalCount,
+                });
+              } catch {
+                /* best-effort */
+              }
+              return;
+            }
             try {
               await reportDownloadCompleteWithRetry(auth, {
                 syncJobId: syncData.syncJobId,
@@ -368,6 +384,9 @@ export async function runSyncEngine(
             return;
           }
           if (progress.status === 'failed') {
+            if (isTransientMediaBusyError(progress.errorMessage)) {
+              return;
+            }
             try {
               await reportDownloadCompleteWithRetry(auth, {
                 syncJobId: syncData.syncJobId,
@@ -390,7 +409,11 @@ export async function runSyncEngine(
             const lastMs = progressLastSentMs.get(progress.mediaVersionId) ?? 0;
             if (Date.now() - lastMs < PROGRESS_REPORT_INTERVAL_MS) return;
           }
-          if (progress.status !== 'progress' && progress.status !== 'start') {
+          if (
+            progress.status !== 'progress' &&
+            progress.status !== 'start' &&
+            progress.status !== 'realizing'
+          ) {
             return;
           }
           progressLastSentMs.set(progress.mediaVersionId, Date.now());
@@ -403,7 +426,12 @@ export async function runSyncEngine(
                 progress.totalBytes != null
                   ? String(progress.totalBytes)
                   : undefined,
-              phase: progress.status === 'start' ? 'START' : 'DOWNLOADING',
+              phase:
+                progress.status === 'start'
+                  ? 'START'
+                  : progress.status === 'realizing'
+                    ? 'REALIZING'
+                    : 'DOWNLOADING',
               doneCount: progress.doneCount,
               totalCount: progress.totalCount,
             });
@@ -413,29 +441,15 @@ export async function runSyncEngine(
         },
         { manifest },
       );
-      succeeded = batch.succeeded;
-      downloaded = batch.downloaded;
       failed = batch.failed;
       const failureReasons = batch.failureReasons;
 
+      if (batch.busy) {
+        console.info('[Perform6] Media batch deferred — another fetcher is active');
+      }
+
       for (const item of mediaItems) {
-        if (downloaded.includes(item.mediaVersionId)) {
-          addCachedMediaVersionId(item.mediaVersionId);
-          if (item.encryption) markEncryptedMediaCached(item.mediaVersionId);
-          if (reportedSuccess.has(item.mediaVersionId)) continue;
-          try {
-            await reportDownloadCompleteWithRetry(auth, {
-              syncJobId: syncData.syncJobId,
-              mediaVersionId: item.mediaVersionId,
-              status: 'SUCCESS',
-              bytesDownloaded:
-                item.fileSize != null ? String(item.fileSize) : '0',
-              durationMs: Date.now() - downloadStart,
-            });
-          } catch {
-            completeReportFailures += 1;
-          }
-        } else if (succeeded.includes(item.mediaVersionId)) {
+        if (isPlayableMedia(item.mediaVersionId, item.fileSize)) {
           addCachedMediaVersionId(item.mediaVersionId);
           if (item.encryption) markEncryptedMediaCached(item.mediaVersionId);
           if (reportedSuccess.has(item.mediaVersionId)) continue;
@@ -453,7 +467,8 @@ export async function runSyncEngine(
           }
         } else if (
           failed.includes(item.mediaVersionId) &&
-          !reportedFailed.has(item.mediaVersionId)
+          !reportedFailed.has(item.mediaVersionId) &&
+          !isTransientMediaBusyError(failureReasons[item.mediaVersionId])
         ) {
           try {
             await reportDownloadCompleteWithRetry(auth, {
@@ -474,18 +489,16 @@ export async function runSyncEngine(
 
     const expectedDownloads = mediaItems.length;
     const cachedCount = mediaItems.filter((item) =>
-      downloaded.includes(item.mediaVersionId) || succeeded.includes(item.mediaVersionId),
+      isPlayableMedia(item.mediaVersionId, item.fileSize),
     ).length;
     const hasIncompleteDownloads =
       expectedDownloads > 0 && cachedCount < expectedDownloads;
     const hasUnreportedCompletions = completeReportFailures > 0;
+    const jobOk = !hasIncompleteDownloads && !hasUnreportedCompletions;
 
     await reportSyncStatus(auth, {
       syncJobId: syncData.syncJobId,
-      status:
-        hasIncompleteDownloads || hasUnreportedCompletions
-          ? 'FAILED'
-          : 'SUCCESS',
+      status: jobOk ? 'SUCCESS' : 'FAILED',
       message:
         expectedDownloads > 0
           ? `Cached ${cachedCount}/${expectedDownloads} media files` +
@@ -502,12 +515,15 @@ export async function runSyncEngine(
     }
 
     return {
-      success: true,
+      success: jobOk,
       manifest,
       syncData,
       ota,
       otaApplied,
       otaError,
+      error: jobOk
+        ? undefined
+        : `Cached ${cachedCount}/${expectedDownloads} playable media files`,
       completeReportFailures,
     };
   } catch (e) {
