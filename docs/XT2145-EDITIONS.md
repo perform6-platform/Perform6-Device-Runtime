@@ -10,7 +10,7 @@ mode and does not change the physical hardware profile.
 | Golf | 2.1.17 | `npm run release:zip:xt2145:golf` | `xt2145-golf` |
 
 Use `npm run validate:production-runtime` to build both candidates and HD226
-1.2.10 locally with all package gates enabled and R2 upload disabled. A passing
+1.2.11 locally with all package gates enabled and R2 upload disabled. A passing
 package still needs the [real-player checks](./REAL-PLAYER-VALIDATION.md).
 
 Both packages retain `XT2145` in `perform6-profile.txt`. Their release
