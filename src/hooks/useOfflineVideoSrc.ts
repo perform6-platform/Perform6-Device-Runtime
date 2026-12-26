@@ -7,6 +7,7 @@ import {
 import type { PlaybackManifest } from '../shared/types';
 import { resolveLocalPlaybackUrl } from '../services/media';
 import { encryptionAssetId } from '../services/mediaEncryption';
+import { appendHdKeyLog } from '../services/hdKeyLog';
 import { resolvePlaybackSrc } from '../services/playbackSrc';
 import { subscribeSdCacheProgress } from '../services/sdCacheBridge';
 
@@ -37,6 +38,18 @@ export function useOfflineVideoSrc(
         if (cancelled || current !== revision) return;
         if (!url && !reportedMissing && encryptionAssetId(mediaVersionId)) {
           console.info('[Perform6] MEDIA|OFFLINE_SOURCE|state=file-unavailable', { mediaVersionId });
+          appendHdKeyLog({ state: 'FILE_UNAVAILABLE', asset: mediaVersionId });
+          window.dispatchEvent(
+            new CustomEvent('perform6-hd-key-restore', {
+              detail: {
+                mediaVersionId,
+                phase: 'exhausted',
+                attempt: 0,
+                maxAttempts: 0,
+                reason: 'FILE_UNAVAILABLE',
+              },
+            }),
+          );
           reportedMissing = true;
         }
         setResolved((previous) =>

@@ -16,6 +16,7 @@ import {
   clearSdCached,
   getMediaPoolPath,
   hasSdCachedMedia,
+  isTransientMediaBusyError,
   markMediaPoolPath,
   markSdDownloadConfirmed,
   clearMediaPoolPathMarks,
@@ -658,6 +659,7 @@ export async function downloadMediaItemsViaAssetPool(
   downloaded: string[];
   failed: string[];
   failureReasons: Record<string, string>;
+  busy?: boolean;
 }> {
   const succeeded: string[] = [];
   const downloaded: string[] = [];
@@ -666,6 +668,11 @@ export async function downloadMediaItemsViaAssetPool(
 
   if (items.length === 0) {
     return { succeeded, downloaded, failed, failureReasons };
+  }
+
+  if (isMediaAssetPoolDownloadInProgress()) {
+    console.info('[Perform6] Media asset pool fetch skipped — download already in progress');
+    return { succeeded, downloaded, failed, failureReasons, busy: true };
   }
 
   if (!isMediaAssetPoolAvailable() || !pool || !fetcher) {
@@ -682,6 +689,7 @@ export async function downloadMediaItemsViaAssetPool(
 
   const already: SyncMediaItem[] = [];
   const needFetch: MediaAsset[] = [];
+  const busyIds = new Set<string>();
 
   // Only skip when already in single store, or AssetPoolFiles resolves a real path.
   for (const asset of assetList) {
@@ -819,7 +827,7 @@ export async function downloadMediaItemsViaAssetPool(
     markSdDownloadConfirmed(item.mediaVersionId);
     poolMarkedIds.add(item.mediaVersionId);
     emitSdCacheProgress({
-      status: 'done',
+      status: 'realizing',
       url: resolveMediaFileUrl(item.fileUrl),
       name: assetName,
       mediaVersionId: item.mediaVersionId,
@@ -986,12 +994,12 @@ export async function downloadMediaItemsViaAssetPool(
             if (item.fileSize != null && Number(item.fileSize) > 0) {
               batchBytesDownloaded += Number(item.fileSize);
             }
-            // Portal SUCCESS only after the pool path exists.
+            // Pool object is staged only. Playable SUCCESS waits for AssetRealizer.
             void onProgress?.({
               mediaVersionId: item.mediaVersionId,
               bytesDownloaded: item.fileSize != null ? Number(item.fileSize) : 0,
               totalBytes: item.fileSize != null ? Number(item.fileSize) : null,
-              status: 'done',
+              status: 'realizing',
               doneCount: completedFiles,
               totalCount: items.length,
             });
@@ -1025,8 +1033,17 @@ export async function downloadMediaItemsViaAssetPool(
           })(),
         );
       } else {
-        failureReasons[item.mediaVersionId] =
+        const reason =
           detail.error || `Asset fetch failed (code ${String(code ?? '?')})`;
+        if (isTransientMediaBusyError(reason, code)) {
+          busyIds.add(item.mediaVersionId);
+          console.info('[Perform6] AssetPool busy — leaving file for the active fetcher', {
+            mediaVersionId: item.mediaVersionId,
+            reason,
+          });
+          return;
+        }
+        failureReasons[item.mediaVersionId] = reason;
         if (activeFile?.item.mediaVersionId === item.mediaVersionId) {
           activeFile = null;
         }
@@ -1121,6 +1138,9 @@ export async function downloadMediaItemsViaAssetPool(
       }
       const poolPath = await resolvePoolPath(assetList, asset.name);
       if (!poolPath) {
+        if (busyIds.has(item.mediaVersionId)) {
+          continue;
+        }
         failed.push(item.mediaVersionId);
         failureReasons[item.mediaVersionId] =
           failureReasons[item.mediaVersionId] ??
@@ -1136,7 +1156,7 @@ export async function downloadMediaItemsViaAssetPool(
       succeeded.push(item.mediaVersionId);
       downloaded.push(item.mediaVersionId);
       emitSdCacheProgress({
-        status: 'done',
+        status: 'realizing',
         url: resolveMediaFileUrl(item.fileUrl),
         name: asset.name,
         mediaVersionId: item.mediaVersionId,
@@ -1160,6 +1180,7 @@ export async function downloadMediaItemsViaAssetPool(
       collectionFailureText ? `collection=${collectionFailureText}` : null,
     ].filter(Boolean);
     const msg = detail.join(' | ') || 'Asset pool fetch failed';
+    const busyAbort = isTransientMediaBusyError(msg, collectionFailureCode);
     console.warn('[Perform6] Media asset pool fetch failed', {
       reason: msg,
       pool: MEDIA_POOL_PATH,
@@ -1181,6 +1202,9 @@ export async function downloadMediaItemsViaAssetPool(
           succeeded.push(item.mediaVersionId);
           downloaded.push(item.mediaVersionId);
         }
+        continue;
+      }
+      if (busyAbort || busyIds.has(item.mediaVersionId)) {
         continue;
       }
       if (!failureReasons[item.mediaVersionId]) {

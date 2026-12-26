@@ -189,7 +189,7 @@ export interface SyncDownloadProgressRequest {
   mediaVersionId: string;
   bytesDownloaded?: string;
   totalBytes?: string;
-  phase?: 'DOWNLOADING' | 'VERIFYING' | 'START';
+  phase?: 'DOWNLOADING' | 'VERIFYING' | 'START' | 'REALIZING';
   /** Optional AssetPool batch counters (Admin HUD). */
   doneCount?: number;
   totalCount?: number;

@@ -2,6 +2,8 @@ import type { SyncMediaItem } from '../shared/types/api';
 import {
   clearSdCached,
   hasSdCachedMedia,
+  isPlayableMedia,
+  isTransientMediaBusyError,
   resolveSdPlaybackUrl,
   type SdDownloadProgress,
 } from './sdCacheBridge';
@@ -119,6 +121,7 @@ export async function downloadMediaBatchToSd(
   downloaded: string[];
   failed: string[];
   failureReasons: Record<string, string>;
+  busy?: boolean;
 }> {
   if (items.length === 0) {
     return { succeeded: [], downloaded: [], failed: [], failureReasons: {} };
@@ -151,7 +154,27 @@ export async function downloadMediaBatchToSd(
     return { succeeded: [], downloaded: [], failed: [], failureReasons: {} };
   }
 
-  const result = await downloadMediaItemsViaAssetPool(items, onProgress, options);
+  const result = await downloadMediaItemsViaAssetPool(
+    items,
+    async (progress) => {
+      if (progress.status === 'done') {
+        await onProgress?.({ ...progress, status: 'realizing' });
+        return;
+      }
+      if (
+        progress.status === 'failed' &&
+        isTransientMediaBusyError(progress.errorMessage)
+      ) {
+        return;
+      }
+      await onProgress?.(progress);
+    },
+    options,
+  );
+
+  if (result.busy) {
+    return result;
+  }
 
   // Run for every pool-success item, including assets downloaded by an earlier
   // release. This lets an OTA update repair the field player without downloading
@@ -163,20 +186,53 @@ export async function downloadMediaBatchToSd(
   const poolReadyItems = items.filter((item) =>
     poolReadyIds.has(item.mediaVersionId),
   );
+  if (poolReadyItems.length > 0) {
+    for (const item of poolReadyItems) {
+      await onProgress?.({
+        mediaVersionId: item.mediaVersionId,
+        bytesDownloaded: item.fileSize != null ? Number(item.fileSize) : 0,
+        totalBytes: item.fileSize != null ? Number(item.fileSize) : null,
+        status: 'realizing',
+      });
+    }
+  }
   const realized = await realizeMediaAssetsViaRealizer(poolReadyItems);
-  const realizedIds = new Set(realized.succeeded);
+  const realizedIds = new Set(
+    realized.succeeded.filter((id) => {
+      const item = items.find((candidate) => candidate.mediaVersionId === id);
+      return isPlayableMedia(id, item?.fileSize);
+    }),
+  );
 
   result.succeeded = result.succeeded.filter((id) => realizedIds.has(id));
+  result.downloaded = result.downloaded.filter((id) => realizedIds.has(id));
+  for (const id of [...poolReadyIds]) {
+    if (realizedIds.has(id)) continue;
+    if (!result.failed.includes(id)) result.failed.push(id);
+    result.failureReasons[id] =
+      realized.failureReasons[id] ??
+      result.failureReasons[id] ??
+      'AssetRealizer did not produce playable media';
+  }
   for (const id of realized.failed) {
     if (!result.failed.includes(id)) result.failed.push(id);
     result.failureReasons[id] =
       realized.failureReasons[id] ?? 'AssetRealizer did not produce playable media';
   }
+  result.failed = result.failed.filter((id) => !realizedIds.has(id));
+
+  for (const item of items) {
+    if (!realizedIds.has(item.mediaVersionId)) continue;
+    await onProgress?.({
+      mediaVersionId: item.mediaVersionId,
+      bytesDownloaded: item.fileSize != null ? Number(item.fileSize) : 0,
+      totalBytes: item.fileSize != null ? Number(item.fileSize) : null,
+      status: 'done',
+    });
+  }
 
   const missing = items.filter(
-    (item) =>
-      !result.succeeded.includes(item.mediaVersionId) &&
-      !result.downloaded.includes(item.mediaVersionId),
+    (item) => !realizedIds.has(item.mediaVersionId),
   );
 
   if (missing.length > 0) {
@@ -194,14 +250,14 @@ export async function downloadMediaBatchToSd(
           ? 'Media download failed (AssetPool)'
           : `Some media failed (${missing.length}) — AssetPool only`,
       totalFiles: items.length,
-      completedFiles: result.succeeded.length,
+      completedFiles: realizedIds.size,
     });
   } else {
     resetDownloadUiState();
   }
 
   for (const item of items) {
-    if (!result.downloaded.includes(item.mediaVersionId)) continue;
+    if (!realizedIds.has(item.mediaVersionId)) continue;
     await offlineCacheService.storeMediaMeta({
       assetId: item.mediaVersionId,
       url: resolveMediaFileUrl(item.fileUrl),

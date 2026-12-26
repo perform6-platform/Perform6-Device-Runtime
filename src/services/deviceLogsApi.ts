@@ -3,6 +3,10 @@ import { apiFetchData } from './api';
 import { drainDeviceLogs, type BufferedDeviceLog } from './deviceLogCollector';
 import { fetchAutorunLogTail } from './ledLogBridge';
 import { getNodeFs, toNodeSdPath } from '../platform/brightSignNode';
+import {
+  readHdKeyLogUploadEntries,
+  trimHdKeyLogUploaded,
+} from './hdKeyLog';
 
 export interface DeviceLogUploadEntry {
   level: BufferedDeviceLog['level'];
@@ -13,6 +17,7 @@ export interface DeviceLogUploadEntry {
 
 let lastAutorunLine = '';
 let flushInFlight = false;
+let pendingHdKeyLines: string[] = [];
 
 const CANARY_FILES = [
   'SD:/perform6-boot-canary.txt',
@@ -90,6 +95,15 @@ function autorunTailToNewEntries(tail: string): DeviceLogUploadEntry[] {
 }
 
 async function collectLogEntries(): Promise<DeviceLogUploadEntry[]> {
+  const hdKeyEntries = readHdKeyLogUploadEntries();
+  pendingHdKeyLines = hdKeyEntries.map((entry) => entry.line);
+  const hdUploadEntries: DeviceLogUploadEntry[] = hdKeyEntries.map((entry) => ({
+    level: entry.level,
+    source: entry.source,
+    message: entry.message,
+    loggedAt: entry.loggedAt,
+  }));
+
   const jsEntries = drainDeviceLogs().map((entry) => ({
     level: entry.level,
     source: entry.source,
@@ -107,9 +121,10 @@ async function collectLogEntries(): Promise<DeviceLogUploadEntry[]> {
 
   const canaryEntries = readCanaryEntries();
 
-  const merged = [...jsEntries, ...autorunEntries, ...canaryEntries];
+  const merged = [...hdUploadEntries, ...jsEntries, ...autorunEntries, ...canaryEntries];
   if (merged.length > 0) {
     console.info('[Perform6] Log upload batch', {
+      hdKey: hdUploadEntries.length,
       js: jsEntries.length,
       autorun: autorunEntries.length,
       canary: canaryEntries.length,
@@ -117,6 +132,17 @@ async function collectLogEntries(): Promise<DeviceLogUploadEntry[]> {
     });
   }
   return merged.slice(0, 500);
+}
+
+function trimUploadedHdKeyLines(uploaded: DeviceLogUploadEntry[]): void {
+  const uploadedMessages = new Set(
+    uploaded
+      .filter((entry) => entry.message.includes('MEDIA|HD_KEY'))
+      .map((entry) => `${entry.loggedAt ?? ''}|${entry.message.replace(/^\[Perform6\]\s*/, '')}`),
+  );
+  const lines = pendingHdKeyLines.filter((line) => uploadedMessages.has(line));
+  trimHdKeyLogUploaded(lines);
+  pendingHdKeyLines = [];
 }
 
 export async function uploadDeviceLogs(
@@ -138,8 +164,10 @@ export async function flushDeviceLogs(auth: DeviceAuthContext): Promise<number> 
   try {
     const entries = await collectLogEntries();
     if (entries.length === 0) return 0;
-    await uploadDeviceLogs(auth, entries);
-    return entries.length;
+    const uploaded = entries.slice(0, 400);
+    await uploadDeviceLogs(auth, uploaded);
+    trimUploadedHdKeyLines(uploaded);
+    return uploaded.length;
   } finally {
     flushInFlight = false;
   }
@@ -155,16 +183,18 @@ export async function flushPairingLogs(
   try {
     const entries = await collectLogEntries();
     if (entries.length === 0) return 0;
+    const uploaded = entries.slice(0, 400);
 
     await apiFetchData<{ accepted: number }>('/devices/pairings/logs', {
       method: 'POST',
       body: JSON.stringify({
         pairingId,
         serialNumber,
-        entries: entries.slice(0, 400),
+        entries: uploaded,
       }),
     });
-    return entries.length;
+    trimUploadedHdKeyLines(uploaded);
+    return uploaded.length;
   } finally {
     flushInFlight = false;
   }

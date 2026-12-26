@@ -85,6 +85,7 @@ function sleep(ms: number): Promise<void> {
 export type SdCacheProgressStatus =
   | 'start'
   | 'progress'
+  | 'realizing'
   | 'done'
   | 'failed'
   | 'skip'
@@ -307,18 +308,58 @@ export function getSdCachedUrl(mediaVersionId: string): string | null {
   return readReadyMap()[mediaVersionId] ?? null;
 }
 
+function realizedMediaFileSize(mediaVersionId: string): number {
+  const readyUrl = getSdCachedUrl(mediaVersionId);
+  if (!readyUrl) return 0;
+  const fs = getNodeFs();
+  if (!fs) return 0;
+  const path = toNodeSdPath(mediaStoreFileSdPath(cacheNameFor(readyUrl)));
+  try {
+    if (!fs.existsSync(path)) return 0;
+    return Number(fs.statSync(path).size) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Playback-ready only after AssetRealizer has written a non-empty file under
+ * SD:/perform6-media. An AssetPool object is staging data and never qualifies.
+ */
+export function isPlayableMedia(
+  mediaVersionId: string,
+  expectedBytes?: number | string | null,
+): boolean {
+  if (!mediaVersionId || !getSdCachedUrl(mediaVersionId)) return false;
+  const fs = getNodeFs();
+  if (!fs) return runtimeConfig.isSimulator;
+  const size = realizedMediaFileSize(mediaVersionId);
+  if (!(size > 0)) return false;
+  const expected = expectedBytes != null ? Number(expectedBytes) : NaN;
+  if (Number.isFinite(expected) && expected > 0 && size !== expected) return false;
+  return true;
+}
+
+export function isTransientMediaBusyError(
+  message?: string | null,
+  code?: unknown,
+): boolean {
+  const text = String(message ?? '');
+  if (/downloaded elsewhere|being downloaded elsewhere|-10006|\b10006\b/i.test(text)) {
+    return true;
+  }
+  return Number(code) === -10006;
+}
+
 export function hasSdCachedMedia(mediaVersionId: string): boolean {
   // Downloaded = realized playback file or its backing AssetPool object.
   // Playback resolution still requires/prefer the realized extension-bearing file.
   return Boolean(getSdCachedUrl(mediaVersionId) || getMediaPoolPath(mediaVersionId));
 }
 
-/** True when autorun/cache confirmed the file on SD — safe to skip re-download / play. */
+/** True when a realized playable file is confirmed on SD. Pool objects do not qualify. */
 export function isMediaConfirmedOnSd(mediaVersionId: string): boolean {
-  if (getMediaPoolPath(mediaVersionId)) return true;
-  return (
-    readConfirmedSet().has(mediaVersionId) && Boolean(getSdCachedUrl(mediaVersionId))
-  );
+  return isPlayableMedia(mediaVersionId);
 }
 
 export function listSdCachedMediaVersionIds(): string[] {

@@ -870,18 +870,53 @@ const offlineHtmlKeyRuntimeHashes = {
   ...cardRecoveryRuntimeHashes,
   'brightsign/autorun.brs': '0e3d45ad326fd3892a486733b58d8a63ca395f6a406296dc69da04974c05f705',
   'brightsign/led-idle.png': '476354225fe46faba25a5a1b66f0d99ae62f972a5cf0ef6bbeacb147e740b4b7',
-  'src/components/home/HomeHeroVideo.tsx': '2661bafbbc28364bb5d48bc148097f07547b53bdafc0ac1466cc44c23660b30e',
-  'src/display-ui/DisplayVideoPlayer.tsx': '4e5025d29d3e9765d80f6edddc31f3a41bb2fea8b2cd3ea7346b8aaed931a16e',
-  'src/hooks/useHtmlPlaybackEncryption.ts': '017d4c28d795df9a4941e424915e919cd1e2e90ffffb123ba54882689fea02e8',
-  'src/hooks/useOfflineVideoSrc.ts': '87567f18b08ff3ea195bb1770324934161b4a22629031d3473a7b8d2ce7b8146',
+  'src/components/home/HomeHeroVideo.tsx': '758dbefcd8035c57f365c3f5b411939c58775c2f6ce72e48888dd87ab252a79b',
+  'src/display-ui/DisplayVideoPlayer.tsx': '321663646942c6368ea8ecb34a4016a61d6bd371aaf208e367902e28094ca618',
+  'src/hooks/useHtmlPlaybackEncryption.ts': 'b848b489c6675fa377ee4c9bc77c9d9a127ac5dd92e7b22c8c14f62b5f16040a',
+  'src/hooks/useOfflineVideoSrc.ts': '41cc852f44f857b42ae2b593a5b10a6e0c2db9fc45417eaa688279f4b30767c2',
   'src/hooks/useVideoPlaybackTelemetry.ts': '5b5500b3a91acc64371e136286891c51b3d14d069fef4aac9e5787a9c37cf521',
-  'src/pages/display/HD226Display.tsx': 'b9bde018c10a53cf7af3d2379a01c5d0b4140ff8d9bf439e70f9bc86ac6b11c4',
-  'src/services/mediaEncryption.ts': 'da0d1e57c99cc00446187c675756e0579b916e47309c92faf4e433c55d8cb22b',
+  'src/pages/display/HD226Display.tsx': 'd70b74058c891269be7c898f291666ed1f6575b2f839d910bacb95e6c3ea73ef',
+  'src/services/deviceLogsApi.ts': '026bf9219a4fb3957b798acf27008753ae599bdd489b4093714be17dc18f6202',
+  'src/services/hdKeyLog.ts': 'd95337713d1ba4b0ea1ce4e21bb9576a0a228b01691d14ac884f6cadf7f94b6d',
+  'src/services/mediaEncryption.ts': '1e794d0ac3ff3b4fbb6be791e7ebf9fe1c5b829b3c084bcf8fe43cc3f60ba75b',
 };
 reviewedProbeHashesByVersion['1.5.90'] = offlineHtmlKeyRuntimeHashes;
 reviewedProbeHashesByVersion['2.1.15'] = offlineHtmlKeyRuntimeHashes;
+reviewedProbeHashesByVersion['1.5.91'] = offlineHtmlKeyRuntimeHashes;
+reviewedProbeHashesByVersion['2.1.16'] = offlineHtmlKeyRuntimeHashes;
+// HD226 cold-boot recovery: preserve the reviewed OTA/cache surface while
+// adding a local BrightScript registry fallback and store acknowledgement.
+const hdKeyBridgeRuntimeHashes = {
+  ...offlineHtmlKeyRuntimeHashes,
+  'brightsign/autorun.brs': 'afe5c1d42b501da61c0a9c293c6b51135444de3fb8166f6c37f9b053e49d8711',
+  'src/hooks/useHtmlPlaybackEncryption.ts': '4b526295805e6eb4ae50bebb240b17a03c39847e524176bc89c817bd38f88187',
+  'src/services/mediaEncryption.ts': '9c7262d0f94f114fa5841f32f8028d77a2c4554eb44fdc97e96e7faa79a39175',
+};
+// Playable-cache / single-flight sync: pin the current reviewed runtime for
+// the 1.5.92 / 2.1.17 candidates without changing encryption or OTA surfaces.
+const playableCacheRuntimeHashes = {
+  ...hdKeyBridgeRuntimeHashes,
+  'src/contexts/RuntimeContext.tsx':
+    'f688b09386b6cd48ee3542de411d7642ff0f135d38672805d88a29c09a954f41',
+  'src/services/media.ts':
+    '995fae42bca32581921b55ca93ea0ba4ccd1aa4bb02830b345db7cf26f610de1',
+  'src/services/mediaAssetPool.ts':
+    'e746cedbb66c3e970d51ae1c930144324da71dcdcdf50b4ac1dbd9beb4639623',
+  'src/services/mediaRealize.ts':
+    '3ead2db12e41a1b4c499ec6aa7ae9cb4a7e9373a82fb456b58586d715df09ae1',
+  'src/services/sdCacheBridge.ts':
+    'e0a762ebce2b1f3cdaa80d49c2d64f34a0633a4dbe072a946c85388a044646bd',
+  'src/services/syncEngine.ts':
+    '4c69a6dcd6cddc29856e78bbd8b6d2f22d6c5216e7a75dbec2f43432b81be0fd',
+  'src/shared/types/api.ts':
+    'e484687ca4ac3cf9c6065f2678820f83e056f0a60e4cfc43a62681bbae6124b2',
+};
+reviewedProbeHashesByVersion['1.5.92'] = playableCacheRuntimeHashes;
+reviewedProbeHashesByVersion['2.1.17'] = playableCacheRuntimeHashes;
 const reviewedProbeHashes = reviewedProbeHashesByVersion[version];
-const offlineHtmlKeyRelease = reviewedProbeHashes === offlineHtmlKeyRuntimeHashes;
+const offlineHtmlKeyRelease = reviewedProbeHashes === offlineHtmlKeyRuntimeHashes ||
+  reviewedProbeHashes === hdKeyBridgeRuntimeHashes ||
+  reviewedProbeHashes === playableCacheRuntimeHashes;
 const dormantProbe = reviewedProbeHashes != null;
 const allowedRuntimeDelta = new Set(dormantProbe ? Object.keys(reviewedProbeHashes) : [
   'src/services/assetPoolBootstrap.ts',
@@ -1062,9 +1097,9 @@ const manifest = JSON.parse(
 if (manifest.profile !== 'XT2145' || manifest.version !== version) {
   fail(`manifest identity mismatch: ${manifest.profile ?? '?'} ${manifest.version ?? '?'}`);
 }
-const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '1.5.90'
+const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '1.5.90' || version === '1.5.91' || version === '1.5.92'
   ? 'fitness'
-  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' || version === '2.1.15'
+  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' || version === '2.1.15' || version === '2.1.16' || version === '2.1.17'
     ? 'golf'
     : null;
 if (expectedEdition && manifest.edition !== expectedEdition) {

@@ -130,6 +130,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const otaSyncRunningRef = useRef(false);
   const mediaSyncStartedAtRef = useRef(0);
   const otaSyncStartedAtRef = useRef(0);
+  const pendingMediaSyncRef = useRef<RemoteSyncNowOptions | null>(null);
+  const runSyncNowRef = useRef<(forceOrOptions?: boolean | RemoteSyncNowOptions) => Promise<void>>(
+    async () => {},
+  );
   /** Media may be multi-GB (up to ~8GB) — do not self-interrupt mid-file. */
   const MEDIA_SYNC_LOCK_MAX_MS = 8 * 60 * 60_000;
   const OTA_SYNC_LOCK_MAX_MS = 60 * 60_000;
@@ -284,17 +288,29 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
 
     // If media pipeline is busy, still allow an OTA-only pass (and reverse).
     if (mediaBusy && otaBusy && !interrupt) {
+      if (wantMedia) {
+        pendingMediaSyncRef.current = {
+          force: true,
+          skipOta: true,
+          forceOta: false,
+        };
+      }
       pushDebugLog({
         category: 'sync',
-        message: 'Sync skipped — media and OTA both already in progress',
+        message: 'Sync queued — media and OTA both already in progress',
       });
       return;
     }
 
     if (mediaBusy && !wantOta && !interrupt) {
+      pendingMediaSyncRef.current = {
+        force: true,
+        skipOta: true,
+        forceOta: false,
+      };
       pushDebugLog({
         category: 'sync',
-        message: 'Sync skipped — media download already in progress',
+        message: 'Sync queued — media download already in progress',
       });
       return;
     }
@@ -305,6 +321,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         message: 'Sync skipped — OTA already in progress',
       });
       return;
+    }
+
+    if (mediaBusy && wantMedia && !interrupt) {
+      pendingMediaSyncRef.current = {
+        force: true,
+        skipOta: true,
+        forceOta: false,
+      };
     }
 
     const runMedia = wantMedia && (!mediaBusy || interrupt);
@@ -355,8 +379,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         },
       );
 
-      if (result.success) {
+      if (result.success || result.manifest) {
         // Media landed in perform6-media (pool realize or autorun) inside runSyncEngine.
+        // Incomplete playable cache still keeps the current schedule on screen.
         if (result.manifest) {
           setPlaybackManifest(result.manifest);
           savePlaybackManifestCache(
@@ -375,7 +400,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           setConnectionStatus('online');
           pushDebugLog({
             category: 'sync',
-            message: 'Sync completed',
+            message: result.success
+              ? 'Sync completed'
+              : result.error ?? 'Sync incomplete — playable media still missing',
             data: {
               syncJobId: result.syncData?.syncJobId,
               screens: result.manifest.screens.length,
@@ -487,6 +514,17 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         otaSyncRunningRef.current = false;
         otaSyncStartedAtRef.current = 0;
       }
+      const followUp = pendingMediaSyncRef.current;
+      if (
+        followUp &&
+        !mediaSyncRunningRef.current &&
+        !isMediaDownloadInProgress()
+      ) {
+        pendingMediaSyncRef.current = null;
+        queueMicrotask(() => {
+          void runSyncNowRef.current(followUp);
+        });
+      }
     }
   }, [
     applyMockManifest,
@@ -496,6 +534,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     setPlaybackManifest,
     setSyncState,
   ]);
+  runSyncNowRef.current = runSyncNow;
 
   const executePairing = useCallback(
     async (info: DeviceInfo) => {

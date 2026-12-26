@@ -3505,7 +3505,9 @@ Sub Main()
             else if msgType = "led-ota-cancel" then
               HandleLedOtaCancel(ledStates)
             else if msgType = "p6-media-key-store" then
-              HandleP6MediaKeyStore(payload)
+              HandleP6MediaKeyStore(payload, ledStates)
+            else if msgType = "p6-media-key-request" then
+              HandleP6MediaKeyRequest(payload, ledStates)
             else if msgType = "led-ota-reboot" then
               RebootDeviceAfterOta()
             else if msgType = "led-ops-reload" then
@@ -3551,7 +3553,9 @@ Sub Main()
             ApplyNativePlayback(led3State, payload, msgPort, ledStates)
           end if
         else if msgType = "p6-media-key-store" then
-          HandleP6MediaKeyStore(payload)
+          HandleP6MediaKeyStore(payload, ledStates)
+        else if msgType = "p6-media-key-request" then
+          HandleP6MediaKeyRequest(payload, ledStates)
         else if msgType = "led-ota-reboot" then
           RebootDeviceAfterOta()
         else if Len(msgType) > 0 then
@@ -3633,6 +3637,60 @@ Function P6LabReadPlaybackKey(assetId as String) as Dynamic
   return material
 End Function
 
+Function P6ReadPlaybackKeyRecord(assetId as String) as Dynamic
+  if not P6MediaAssetIdValid(assetId) then return invalid
+  section = CreateObject("roRegistrySection", "perform6_media_keys")
+  if type(section) <> "roRegistrySection" then return invalid
+  name = "asset_" + assetId
+  if section.Exists(name) <> true then return invalid
+  raw = section.Read(name)
+  if Len(raw) = 0 then return invalid
+  record = ParseJSON(raw)
+  raw = ""
+  if type(record) <> "roAssociativeArray" then return invalid
+  if record.version <> 1 then return invalid
+  if record.algorithm <> "AesCtr" then return invalid
+  if not P6LabIsHex32(record.keyHex) then return invalid
+  if not P6LabIsHex32(record.ivHex) then return invalid
+  if Left(record.keyHex, 16) = Right(record.keyHex, 16) then return invalid
+  return record
+End Function
+
+Sub PostP6MediaKeyResult(states as Object, msgType as String, requestId as String, assetId as String, state as String, record as Dynamic)
+  msg = CreateObject("roAssociativeArray")
+  msg.AddReplace("type", msgType)
+  msg.requestId = requestId
+  msg.assetId = assetId
+  msg.state = state
+  if state = "ready" and type(record) = "roAssociativeArray" then
+    msg.algorithm = "AesCtr"
+    msg.keyHex = record.keyHex
+    msg.ivHex = record.ivHex
+  end if
+  PostJsMessage(ResolveBridgeHtml(states), msg)
+  if type(record) = "roAssociativeArray" then
+    record.keyHex = ""
+    record.ivHex = ""
+  end if
+End Sub
+
+Sub HandleP6MediaKeyRequest(payload as Object, states as Object)
+  requestId = PayloadString(payload, "requestId")
+  assetId = LCase(PayloadString(payload, "assetId"))
+  if Len(requestId) = 0 or not P6MediaAssetIdValid(assetId) then
+    PostP6MediaKeyResult(states, "p6-media-key-response", requestId, assetId, "invalid", invalid)
+    return
+  end if
+  record = P6ReadPlaybackKeyRecord(assetId)
+  if type(record) <> "roAssociativeArray" then
+    LedLog("MEDIA|KEY_READ|state=missing|asset=" + assetId + "|secretLogged=0")
+    PostP6MediaKeyResult(states, "p6-media-key-response", requestId, assetId, "missing", invalid)
+    return
+  end if
+  PostP6MediaKeyResult(states, "p6-media-key-response", requestId, assetId, "ready", record)
+  LedLog("MEDIA|KEY_READ|state=delivered-local|asset=" + assetId + "|secretLogged=0")
+End Sub
+
 Function P6MediaAssetIdValid(assetId as String) as Boolean
   if Len(assetId) < 1 or Len(assetId) > 80 then return false
   for i = 1 to Len(assetId)
@@ -3644,12 +3702,13 @@ End Function
 ' Production key staging is isolated from playback and storage. It accepts only
 ' fixed-size AES-CTR material, persists it in the player registry, and reports
 ' status without secrets. No SD, startup, OTA, output, or reboot operation exists.
-Sub HandleP6MediaKeyStore(payload as Object)
+Sub HandleP6MediaKeyStore(payload as Object, states as Object)
   if type(payload) <> "roAssociativeArray" then
     LedLog("MEDIA|KEY_STORE|state=rejected|reason=invalid-payload|secretLogged=0")
     return
   end if
   assetId = LCase(PayloadString(payload, "assetId"))
+  requestId = PayloadString(payload, "requestId")
   algorithm = PayloadString(payload, "algorithm")
   keyHex = LCase(PayloadString(payload, "keyHex"))
   ivHex = LCase(PayloadString(payload, "ivHex"))
@@ -3657,6 +3716,7 @@ Sub HandleP6MediaKeyStore(payload as Object)
     payload.keyHex = ""
     payload.ivHex = ""
     LedLog("MEDIA|KEY_STORE|state=rejected|reason=invalid-material|secretLogged=0")
+    PostP6MediaKeyResult(states, "p6-media-key-store-result", requestId, assetId, "failed", invalid)
     return
   end if
   section = CreateObject("roRegistrySection", "perform6_media_keys")
@@ -3664,6 +3724,7 @@ Sub HandleP6MediaKeyStore(payload as Object)
     payload.keyHex = ""
     payload.ivHex = ""
     LedLog("MEDIA|KEY_STORE|state=rejected|reason=registry-unavailable|secretLogged=0")
+    PostP6MediaKeyResult(states, "p6-media-key-store-result", requestId, assetId, "failed", invalid)
     return
   end if
   record = CreateObject("roAssociativeArray")
@@ -3686,8 +3747,10 @@ Sub HandleP6MediaKeyStore(payload as Object)
   if wrote = true and flushed = true then readback = P6LabReadPlaybackKey(assetId)
   if type(readback) = "roByteArray" and readback.Count() = 32 then
     LedLog("MEDIA|KEY_STORE|state=stored-readback-ok|asset=" + assetId + "|bytes=32|secretLogged=0")
+    PostP6MediaKeyResult(states, "p6-media-key-store-result", requestId, assetId, "stored", invalid)
   else
     LedLog("MEDIA|KEY_STORE|state=failed|asset=" + assetId + "|secretLogged=0")
+    PostP6MediaKeyResult(states, "p6-media-key-store-result", requestId, assetId, "failed", invalid)
   end if
   readback = invalid
 End Sub
