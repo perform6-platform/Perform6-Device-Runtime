@@ -1,4 +1,5 @@
 import { getSharedMessagePort, subscribeBsMessages } from '../platform/bsMessagePort';
+import { appendHdKeyLog } from './hdKeyLog';
 import type { SyncMediaItem } from '../shared/types/api';
 
 const META_KEY = 'perform6-encrypted-media-v1';
@@ -144,11 +145,11 @@ function ensureStoreResultListener(): void {
   subscribeBsMessages((event) => {
     const data = event?.data as Record<string, unknown> | undefined;
     if (String(data?.type ?? '') !== 'p6-media-key-store-result') return;
-    const requestId = String(data?.requestId ?? '');
+    const requestId = String(data?.requestId ?? data?.requestid ?? '');
     const expectedAsset = pendingNativeStoreRequests.get(requestId);
     if (!expectedAsset) return;
     pendingNativeStoreRequests.delete(requestId);
-    const assetId = String(data?.assetId ?? '');
+    const assetId = String(data?.assetId ?? data?.assetid ?? '');
     const stored = assetId === expectedAsset && String(data?.state ?? '') === 'stored';
     console.info('[Perform6] MEDIA|KEY_STORE_ACK', {
       mediaVersionId: expectedAsset,
@@ -234,16 +235,18 @@ function readRegistryWithTimeout(
 function parseRegistryKey(raw: string): HtmlPlaybackEncryption | null {
   try {
     const record = JSON.parse(raw);
+    const keyHex = record?.keyHex ?? record?.keyhex;
+    const ivHex = record?.ivHex ?? record?.ivhex;
     if (
       record?.version !== 1 ||
       record.algorithm !== 'AesCtr' ||
-      typeof record.keyHex !== 'string' ||
-      typeof record.ivHex !== 'string' ||
-      !validHex16(record.keyHex) ||
-      !validHex16(record.ivHex) ||
-      record.keyHex.slice(0, 16).toLowerCase() === record.keyHex.slice(16).toLowerCase()
+      typeof keyHex !== 'string' ||
+      typeof ivHex !== 'string' ||
+      !validHex16(keyHex) ||
+      !validHex16(ivHex) ||
+      keyHex.slice(0, 16).toLowerCase() === keyHex.slice(16).toLowerCase()
     ) return null;
-    return { algorithm: 'AesCtr', keyAndIvHex: record.keyHex + record.ivHex };
+    return { algorithm: 'AesCtr', keyAndIvHex: keyHex + ivHex };
   } catch {
     return null;
   }
@@ -335,15 +338,19 @@ export function restoreHtmlPlaybackKeyViaAutorun(
       resolve(result);
     };
     const timer = window.setTimeout(
-      () => finish('timeout'),
+      () => {
+        appendHdKeyLog({ state: 'NATIVE_TIMEOUT', asset: mediaVersionId, reason: requestId });
+        finish('timeout');
+      },
       AUTORUN_KEY_READ_TIMEOUT_MS,
     );
 
     unsubscribe = subscribeBsMessages((event) => {
       const data = event?.data as Record<string, unknown> | undefined;
       if (String(data?.type ?? '') !== 'p6-media-key-response') return;
-      if (String(data?.requestId ?? '') !== requestId) return;
-      if (String(data?.assetId ?? '') !== mediaVersionId.toLowerCase()) {
+      if (String(data?.requestId ?? data?.requestid ?? '') !== requestId) return;
+      appendHdKeyLog({ state: 'NATIVE_RECEIVED', asset: mediaVersionId, reason: requestId });
+      if (String(data?.assetId ?? data?.assetid ?? '') !== mediaVersionId.toLowerCase()) {
         finish('key-invalid');
         return;
       }
@@ -354,11 +361,13 @@ export function restoreHtmlPlaybackKeyViaAutorun(
         return;
       }
 
-      const keyHex = String(data?.keyHex ?? '');
-      const ivHex = String(data?.ivHex ?? '');
+      const keyHex = String(data?.keyHex ?? data?.keyhex ?? '');
+      const ivHex = String(data?.ivHex ?? data?.ivhex ?? '');
       // Clear the mutable message object immediately after copying. Never log it.
       data!.keyHex = '';
       data!.ivHex = '';
+      if ('keyhex' in data!) data!.keyhex = '';
+      if ('ivhex' in data!) data!.ivhex = '';
       if (!validHex16(keyHex) || !validHex16(ivHex)) {
         finish('key-invalid');
         return;
@@ -371,6 +380,7 @@ export function restoreHtmlPlaybackKeyViaAutorun(
     });
 
     try {
+      appendHdKeyLog({ state: 'NATIVE_REQUEST', asset: mediaVersionId, reason: requestId });
       port.PostBSMessage({
         type: 'p6-media-key-request',
         requestId,

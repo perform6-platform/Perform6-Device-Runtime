@@ -3659,15 +3659,22 @@ End Function
 Sub PostP6MediaKeyResult(states as Object, msgType as String, requestId as String, assetId as String, state as String, record as Dynamic)
   msg = CreateObject("roAssociativeArray")
   msg.AddReplace("type", msgType)
-  msg.requestId = requestId
-  msg.assetId = assetId
+  msg.AddReplace("requestId", requestId)
+  msg.AddReplace("assetId", assetId)
   msg.state = state
   if state = "ready" and type(record) = "roAssociativeArray" then
     msg.algorithm = "AesCtr"
-    msg.keyHex = record.keyHex
-    msg.ivHex = record.ivHex
+    msg.AddReplace("keyHex", record.keyHex)
+    msg.AddReplace("ivHex", record.ivHex)
   end if
-  PostJsMessage(ResolveBridgeHtml(states), msg)
+  html = ResolveBridgeHtml(states)
+  accepted = false
+  if type(html) = "roHtmlWidget" then accepted = html.PostJSMessage(msg)
+  if msgType = "p6-media-key-response" and P6MediaAssetIdValid(requestId) and P6MediaAssetIdValid(assetId) then
+    acceptedLabel = "0"
+    if accepted = true then acceptedLabel = "1"
+    LedLog("MEDIA|HD_KEY|native-reply|request=" + requestId + "|asset=" + assetId + "|state=" + state + "|accepted=" + acceptedLabel + "|secretLogged=0")
+  end if
   if type(record) = "roAssociativeArray" then
     record.keyHex = ""
     record.ivHex = ""
@@ -3677,10 +3684,11 @@ End Sub
 Sub HandleP6MediaKeyRequest(payload as Object, states as Object)
   requestId = PayloadString(payload, "requestId")
   assetId = LCase(PayloadString(payload, "assetId"))
-  if Len(requestId) = 0 or not P6MediaAssetIdValid(assetId) then
+  if not P6MediaAssetIdValid(requestId) or not P6MediaAssetIdValid(assetId) then
     PostP6MediaKeyResult(states, "p6-media-key-response", requestId, assetId, "invalid", invalid)
     return
   end if
+  LedLog("MEDIA|HD_KEY|native-request|request=" + requestId + "|asset=" + assetId + "|secretLogged=0")
   record = P6ReadPlaybackKeyRecord(assetId)
   if type(record) <> "roAssociativeArray" then
     LedLog("MEDIA|KEY_READ|state=missing|asset=" + assetId + "|secretLogged=0")
@@ -3730,8 +3738,8 @@ Sub HandleP6MediaKeyStore(payload as Object, states as Object)
   record = CreateObject("roAssociativeArray")
   record.version = 1
   record.algorithm = "AesCtr"
-  record.keyHex = keyHex
-  record.ivHex = ivHex
+  record.AddReplace("keyHex", keyHex)
+  record.AddReplace("ivHex", ivHex)
   wrote = section.Write("asset_" + assetId, FormatJson(record))
   flushed = false
   if wrote = true then flushed = section.Flush()

@@ -75,6 +75,9 @@ export function useHtmlPlaybackEncryption(
       });
       void restoreHtmlPlaybackKey(encryptedId).then(async (directResult) => {
         if (!active) return;
+        if (directResult !== 'ready' && runtimeConfig.hardwareProfile === 'HD226') {
+          appendHdKeyLog({ state: 'DIRECT_RESTORE', asset: encryptedId, attempt, reason: directResult });
+        }
         const result =
           directResult !== 'ready' && runtimeConfig.hardwareProfile === 'HD226'
             ? await restoreHtmlPlaybackKeyViaAutorun(encryptedId)
