@@ -24,6 +24,7 @@ function boot({ storage = new Map(), readEntry, online = false, autorunRead } = 
   const context = {
     exports: {},
     require(id) {
+      if (id === './hdKeyLog') return { appendHdKeyLog: (entry) => logs.push(entry) };
       if (id === '../platform/bsMessagePort') {
         return {
           getSharedMessagePort() {
@@ -78,6 +79,35 @@ function stage(api, mediaVersionId, keyHex = fixtureKey) {
   assert.equal(encryption.keyHex, '');
   assert.equal(encryption.ivHex, '');
 }
+
+test('cold boot accepts legacy registry and native message field casing', async () => {
+  const storage = new Map();
+  const initial = boot({ storage, online: true });
+  stage(initial.api, 'day-27');
+  initial.api.markEncryptedMediaCached('day-27');
+
+  const direct = boot({ storage, readEntry: async () => JSON.stringify({
+    version: 1, algorithm: 'AesCtr', keyhex: fixtureKey, ivhex: fixtureIv,
+  }) });
+  assert.equal(await direct.api.restoreHtmlPlaybackKey('day-27'), 'ready');
+
+  const reply = { type: 'p6-media-key-response', state: 'ready',
+    requestid: '', assetid: 'day-27', keyhex: fixtureKey, ivhex: fixtureIv };
+  const native = boot({ storage, autorunRead: (request) => {
+    reply.requestid = request.requestId;
+    return reply;
+  } });
+  assert.equal(await native.api.restoreHtmlPlaybackKeyViaAutorun('day-27'), 'ready');
+  assert.equal(native.api.htmlPlaybackEncryption('day-27')?.keyAndIvHex, fixtureKey + fixtureIv);
+  assert.equal(reply.keyhex, '');
+  assert.equal(reply.ivhex, '');
+  assert.deepEqual(native.logs.map((entry) => entry.state), ['NATIVE_REQUEST', 'NATIVE_RECEIVED']);
+  assert.equal(native.logs[0].reason, native.logs[1].reason);
+  assert.ok(!JSON.stringify(native.logs).includes(fixtureKey));
+  const autorun = read('brightsign/autorun.brs');
+  assert.match(autorun, /msg\.AddReplace\("requestId", requestId\)/);
+  assert.match(autorun, /record\.AddReplace\("keyHex", keyHex\)/);
+});
 
 test('online RAM hit preserves existing key staging and never loads the registry module', async () => {
   const { api, reads, posts, moduleLoads } = boot({ online: true });
