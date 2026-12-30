@@ -167,6 +167,11 @@ export async function downloadMediaBatchToSd(
     realization = realization.then(async () => {
       if (realizedIds.has(mediaVersionId) && isPlayableMedia(mediaVersionId, fileSize)) return;
       realizedIds.delete(mediaVersionId);
+      const bytes = fileSize != null ? Number(fileSize) : 0;
+      const preparing = Promise.resolve().then(() => onProgress?.({
+        mediaVersionId, bytesDownloaded: bytes, totalBytes: bytes || null, status: 'realizing',
+      })).catch(() => {});
+      reports.push(preparing);
       const result = await realizeMediaAssetsViaRealizer([item]);
       if (!result.succeeded.includes(mediaVersionId) || !isPlayableMedia(mediaVersionId, fileSize)) {
         realizationErrors[mediaVersionId] =
@@ -175,7 +180,7 @@ export async function downloadMediaBatchToSd(
       }
       delete realizationErrors[mediaVersionId];
       realizedIds.add(mediaVersionId);
-      reports.push(Promise.resolve().then(() => onProgress?.({
+      reports.push(preparing.then(() => onProgress?.({
         mediaVersionId,
         bytesDownloaded: fileSize != null ? Number(fileSize) : 0,
         totalBytes: fileSize != null ? Number(fileSize) : null,

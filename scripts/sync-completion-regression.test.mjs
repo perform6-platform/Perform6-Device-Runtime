@@ -24,6 +24,8 @@ test('a resumed response must pass the same pool and local file verification', (
   const pool = fs.readFileSync('src/services/mediaAssetPool.ts', 'utf8');
   assert.match(pool, /const ok = code === 200 \|\| code === 206/);
   assert.match(pool, /await confirmCachedFile\(item, finishedAsset\.name\)[^]*?if \(!verified\)[^]*?return;[^]*?onPoolReady\?\.\(item\)/);
+  assert.match(pool, /runFetcher\.start\(needFetch, \{ progressInterval: PORTAL_PROGRESS_MS \/ 1_000 \}\)/);
+  assert.match(pool, /detail\.fileName \?\? detail\.filename/);
 });
 
 test('a reused file and an individual download are playable before the batch ends', async () => {

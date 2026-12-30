@@ -73,6 +73,7 @@ type AssetPoolInstance = {
 
 type ProgressEventDetail = {
   type?: string;
+  fileName?: string;
   filename?: string;
   index?: number;
   total?: number;
@@ -84,6 +85,7 @@ type ProgressEvent = ProgressEventDetail & { detail?: ProgressEventDetail };
 
 type FileEventDetail = {
   type?: string;
+  fileName?: string;
   filename?: string;
   index?: number;
   responseCode?: number;
@@ -160,14 +162,14 @@ function eventDetail<T extends object>(event: T & { detail?: T }): T {
 /**
  * Map AssetPool file/progress events onto a SyncMediaItem.
  * BrightSign often omits usable filenames on collection ticks — fall back to
- * `index` into the active needFetch list (0- or 1-based). Reporting only.
+ * the documented zero-based index into the active needFetch list.
  */
 function resolvePoolEventItem(
-  detail: { filename?: string; index?: number },
+  detail: { fileName?: string; filename?: string; index?: number },
   byName: Map<string, SyncMediaItem>,
   needFetch: MediaAsset[],
 ): SyncMediaItem | null {
-  const rawName = String(detail.filename ?? '').trim();
+  const rawName = String(detail.fileName ?? detail.filename ?? '').trim();
   if (rawName) {
     const direct = byName.get(rawName);
     if (direct) return direct;
@@ -190,15 +192,8 @@ function resolvePoolEventItem(
 
   if (detail.index == null) return null;
   const idx = Number(detail.index);
-  if (!Number.isFinite(idx)) return null;
-  for (const candidate of [idx, idx - 1]) {
-    if (candidate < 0 || candidate >= needFetch.length) continue;
-    const asset = needFetch[candidate];
-    if (!asset) continue;
-    const item = byName.get(asset.name);
-    if (item) return item;
-  }
-  return null;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= needFetch.length) return null;
+  return byName.get(needFetch[idx].name) ?? null;
 }
 
 /** Fresh fetcher per download when removeEventListener is missing (OS EventEmitter leak). */
@@ -954,7 +949,7 @@ export async function downloadMediaItemsViaAssetPool(
 
     const onFile = (event: FileEvent) => {
       const detail = eventDetail(event);
-      const name = String(detail.filename ?? '');
+      const name = String(detail.fileName ?? detail.filename ?? '');
       const item = resolvePoolEventItem(detail, byName, needFetch);
       if (!item) {
         const collectionCode = detail.responseCode;
@@ -1074,7 +1069,7 @@ export async function downloadMediaItemsViaAssetPool(
       const item = resolvePoolEventItem(detail, byName, needFetch);
       if (!item) return;
       const name =
-        String(detail.filename ?? '').trim() ||
+        String(detail.fileName ?? detail.filename ?? '').trim() ||
         cacheNameFor(resolveMediaFileUrl(item.fileUrl));
       const transferred = Number(detail.currentFileTransferred ?? 0);
       const total =
@@ -1087,7 +1082,7 @@ export async function downloadMediaItemsViaAssetPool(
       if (!completedIds.has(item.mediaVersionId)) {
         activeFile = {
           item,
-          transferred: transferred > 0 ? transferred : activeFile?.transferred ?? 0,
+          transferred: transferred > 0 ? transferred : 0,
           total,
           name,
         };
@@ -1124,7 +1119,7 @@ export async function downloadMediaItemsViaAssetPool(
       sized: needFetch.filter((asset) => asset.size != null).length,
     });
 
-    const startPromise = runFetcher.start(needFetch);
+    const startPromise = runFetcher.start(needFetch, { progressInterval: PORTAL_PROGRESS_MS / 1_000 });
     const stallPromise = new Promise<never>((_, reject) => {
       stallReject = reject;
       armStartWatchdog();
