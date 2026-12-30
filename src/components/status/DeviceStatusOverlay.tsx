@@ -22,6 +22,7 @@ export function DeviceStatusOverlay() {
   const { isReady, registrationStatus, retryPairing } = usePairing();
   const { syncState, runSyncNow } = useSync();
   const pairingCode = useDeviceStore((s) => s.pairingCode);
+  const playbackRestricted = useRuntimeStore((s) => s.playbackRestricted);
   const hasPlaybackManifest = useRuntimeStore(
     (s) => Boolean(s.playbackState.manifest?.screens?.length),
   );
@@ -65,7 +66,9 @@ export function DeviceStatusOverlay() {
   useEffect(() => {
     const prior = previousHealth.current;
     previousHealth.current = health;
-    if (prior === 'offline' && health === 'online' && isReady) {
+    if (prior !== health && health === 'offline' && isReady && !runtimeConfig.isSimulator) {
+      void runSyncNow();
+    } else if (prior === 'offline' && health === 'online' && isReady) {
       void runSyncNow();
     }
   }, [health, isReady, runSyncNow]);
@@ -98,7 +101,7 @@ export function DeviceStatusOverlay() {
     kind = 'error';
   } else if (
     !pairingLcdActive &&
-    !hasPlaybackManifest &&
+    !hasPlaybackManifest && !playbackRestricted &&
     (health === 'offline' || connectionStatus === 'offline')
   ) {
     kind = 'offline';

@@ -85,7 +85,7 @@ export function isTouchProgramSlotReady(
 ): boolean {
   const screen = manifest ? findTouchScreen(manifest, slot) : undefined;
   const video = getCurrentVideo(screen);
-  if (!video?.id || !video.url) return true;
+  if (!video?.id || !video.url) return slot === 'touch-default';
   return Boolean(getSdCachedUrl(video.id));
 }
 

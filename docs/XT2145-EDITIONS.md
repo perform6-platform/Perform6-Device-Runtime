@@ -6,8 +6,8 @@ mode and does not change the physical hardware profile.
 
 | Edition | Current build candidate | Build command | Release channel |
 | --- | --- | --- | --- |
-| Fitness | 1.5.93 | `npm run release:zip:xt2145:fitness` | `xt2145-fitness` |
-| Golf | 2.1.18 | `npm run release:zip:xt2145:golf` | `xt2145-golf` |
+| Fitness | 1.5.94 | `npm run release:zip:xt2145:fitness` | `xt2145-fitness` |
+| Golf | 2.1.19 | `npm run release:zip:xt2145:golf` | `xt2145-golf` |
 
 Use `npm run validate:production-runtime` to build both candidates and HD226
 1.2.11 locally with all package gates enabled and R2 upload disabled. A passing

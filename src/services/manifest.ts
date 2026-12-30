@@ -69,7 +69,7 @@ export function pickVideoForSlot(
   const items = slot?.items ?? [];
   if (items.length === 0) return null;
   if (slot?.isRotating) {
-    return items.find((i) => i.day === rotationDay) ?? items[0] ?? null;
+    return items.find((i) => i.day === rotationDay) ?? null;
   }
   return items[0] ?? null;
 }
@@ -110,7 +110,7 @@ function slotToScreen(
   // Rotating slots may carry the cached window (one item per day). Play only
   // the selected day so the player does not cycle the whole week.
   const playlistSource =
-    slot?.isRotating && video ? [video] : (slot?.items ?? []);
+    slot?.isRotating ? (video ? [video] : []) : (slot?.items ?? []);
   const playlist = playlistSource
     .filter((item) => item.mediaVersionId || item.fileUrl)
     .map(videoItemToMediaAsset);

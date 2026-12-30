@@ -308,7 +308,7 @@ export function getSdCachedUrl(mediaVersionId: string): string | null {
   return readReadyMap()[mediaVersionId] ?? null;
 }
 
-function realizedMediaFileSize(mediaVersionId: string): number {
+export function realizedMediaFileSize(mediaVersionId: string): number {
   const readyUrl = getSdCachedUrl(mediaVersionId);
   if (!readyUrl) return 0;
   const fs = getNodeFs();

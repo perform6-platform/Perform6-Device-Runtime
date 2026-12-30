@@ -23,6 +23,7 @@ import {
   listSdCachedMediaVersionIds,
   reconcileSdCacheMarksFromDisk,
   reconcileEncryptedSdRepresentations,
+  realizedMediaFileSize,
 } from './sdCacheBridge';
 import { touchProgramMediaVersionIds } from './touchProgramGate';
 import {
@@ -39,9 +40,11 @@ import {
   stageEncryptedMediaKeys,
 } from './mediaEncryption';
 import { ApiError } from './api';
+import { offlineMediaRetentionIds } from './playbackManifestCache';
 
 export interface SyncEngineResult {
   success: boolean;
+  verifiedMediaSync?: boolean;
   manifest: PlaybackManifest | null;
   syncData: SyncCheckResponseData | null;
   ota?: Awaited<ReturnType<typeof checkOtaUpdate>>;
@@ -55,7 +58,7 @@ export interface SyncEngineResult {
 
 export interface SyncEngineHooks {
   /** Apply playlist as soon as sync-check returns — do not wait for the full SD fill. */
-  onManifest?: (manifest: PlaybackManifest | null) => void;
+  onManifest?: (manifest: PlaybackManifest | null, syncData: SyncCheckResponseData) => void;
 }
 
 export interface SyncEngineOptions {
@@ -161,10 +164,14 @@ export async function runSyncEngine(
     }
     for (const id of repairedEncryptedIds) markEncryptedMediaCached(id);
 
-    if (syncData.evictMediaVersionIds?.length || loadPendingMediaEvictIds().length) {
+    const retainIds = [...new Set([
+      ...(syncData.retainMediaVersionIds ?? []),
+      ...offlineMediaRetentionIds(),
+    ])];
+    if (mediaSyncAllowed && (syncData.evictMediaVersionIds?.length || loadPendingMediaEvictIds().length)) {
       const retainIdSet = new Set<string>(
         [
-          ...(syncData.retainMediaVersionIds ?? []),
+          ...retainIds,
           ...(syncData.media ?? []).map((m) => m.mediaVersionId),
           ...(syncData.requiredMedia ?? []).map((m) => m.mediaVersionId),
         ].filter(Boolean),
@@ -189,7 +196,7 @@ export async function runSyncEngine(
             ...(syncData.media ?? []),
             ...(syncData.requiredMedia ?? []),
           ],
-          retainIds: syncData.retainMediaVersionIds,
+          retainIds,
         });
         removeCachedMediaVersionIds(
           evictIds.filter((id) => !loadPendingMediaEvictIds().includes(id)),
@@ -202,7 +209,7 @@ export async function runSyncEngine(
             ...(syncData.media ?? []),
             ...(syncData.requiredMedia ?? []),
           ],
-          retainIds: syncData.retainMediaVersionIds,
+          retainIds,
         });
       } catch (error) {
         console.warn(
@@ -210,7 +217,7 @@ export async function runSyncEngine(
           error instanceof Error ? error.message : String(error),
         );
       }
-    } else if (syncData.retainMediaVersionIds?.length) {
+    } else if (mediaSyncAllowed && syncData.retainMediaVersionIds?.length) {
       // Lead-window catch-up: retain known but no new evict IDs — still sweep orphans.
       try {
         await sweepOrphanRealizedMedia({
@@ -218,7 +225,7 @@ export async function runSyncEngine(
             ...(syncData.media ?? []),
             ...(syncData.requiredMedia ?? []),
           ],
-          retainIds: syncData.retainMediaVersionIds,
+          retainIds,
         });
       } catch {
         /* best-effort */
@@ -226,7 +233,7 @@ export async function runSyncEngine(
     }
 
     const manifest = buildRuntimeManifest(syncData, profile);
-    hooks?.onManifest?.(manifest);
+    if (mediaSyncAllowed) hooks?.onManifest?.(manifest, syncData);
 
     const ota = await checkOtaUpdate(syncData.runtime ?? null);
     let otaApplied = false;
@@ -371,10 +378,7 @@ export async function runSyncEngine(
                 syncJobId: syncData.syncJobId,
                 mediaVersionId: progress.mediaVersionId,
                 status: 'SUCCESS',
-                bytesDownloaded:
-                  progress.totalBytes != null
-                    ? String(progress.totalBytes)
-                    : String(Math.max(0, progress.bytesDownloaded)),
+                bytesDownloaded: String(realizedMediaFileSize(progress.mediaVersionId)),
                 durationMs: Date.now() - downloadStart,
               });
               reportedSuccess.add(progress.mediaVersionId);
@@ -458,8 +462,7 @@ export async function runSyncEngine(
               syncJobId: syncData.syncJobId,
               mediaVersionId: item.mediaVersionId,
               status: 'SUCCESS',
-              bytesDownloaded:
-                item.fileSize != null ? String(item.fileSize) : '0',
+              bytesDownloaded: String(realizedMediaFileSize(item.mediaVersionId)),
               durationMs: Date.now() - downloadStart,
             });
           } catch {
@@ -496,7 +499,7 @@ export async function runSyncEngine(
     const hasUnreportedCompletions = completeReportFailures > 0;
     const jobOk = !hasIncompleteDownloads && !hasUnreportedCompletions;
 
-    await reportSyncStatus(auth, {
+    const reportedStatus = await reportSyncStatus(auth, {
       syncJobId: syncData.syncJobId,
       status: jobOk ? 'SUCCESS' : 'FAILED',
       message:
@@ -507,6 +510,7 @@ export async function runSyncEngine(
               : '')
           : undefined,
     });
+    const success = jobOk && reportedStatus.status === 'SUCCESS';
 
     try {
       await flushDeviceLogs(auth);
@@ -515,13 +519,14 @@ export async function runSyncEngine(
     }
 
     return {
-      success: jobOk,
+      success,
+      verifiedMediaSync: success && expectedDownloads > 0,
       manifest,
       syncData,
       ota,
       otaApplied,
       otaError,
-      error: jobOk
+      error: success
         ? undefined
         : `Cached ${cachedCount}/${expectedDownloads} playable media files`,
       completeReportFailures,
