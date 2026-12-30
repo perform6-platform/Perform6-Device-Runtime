@@ -978,7 +978,10 @@ export async function downloadMediaItemsViaAssetPool(
       lastProgressBytes = -1;
       notePoolActivity();
       const code = detail.responseCode;
-      const ok = code === 200 || code === 226 || code === 0;
+      // A resumed HTTP transfer can report 206. Give it the same pool-path
+      // check as a full response. Playable still requires file verification.
+      const ok = code === 200 || code === 206 || code === 226 || code === 0;
+      const partialContentError = code === 206 ? detail.error || 'Partial content' : null;
       if (ok) {
         const finishedAsset = needFetch.find(
           (asset) => byName.get(asset.name)?.mediaVersionId === item.mediaVersionId,
@@ -991,6 +994,7 @@ export async function downloadMediaItemsViaAssetPool(
             if (!verified) {
               // The fetch may still finish writing. Batch end checks the path
               // and is the only place that reports this file as failed.
+              if (partialContentError) failureReasons[item.mediaVersionId] = partialContentError;
               return;
             }
             if (completedIds.has(item.mediaVersionId)) return;
@@ -1137,11 +1141,6 @@ export async function downloadMediaItemsViaAssetPool(
 
     for (const asset of needFetch) {
       const item = byName.get(asset.name)!;
-      if (failureReasons[item.mediaVersionId]) {
-        failed.push(item.mediaVersionId);
-        clearSdCached([item.mediaVersionId]);
-        continue;
-      }
       const poolPath = await resolvePoolPath(assetList, asset.name);
       if (!poolPath) {
         if (busyIds.has(item.mediaVersionId)) {
@@ -1159,6 +1158,7 @@ export async function downloadMediaItemsViaAssetPool(
       // before declaring the item playable.
       markMediaPoolPath(item.mediaVersionId, poolPath);
       markSdDownloadConfirmed(item.mediaVersionId);
+      delete failureReasons[item.mediaVersionId];
       succeeded.push(item.mediaVersionId);
       downloaded.push(item.mediaVersionId);
       emitSdCacheProgress({

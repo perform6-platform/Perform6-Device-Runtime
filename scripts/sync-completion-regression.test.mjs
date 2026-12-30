@@ -20,6 +20,12 @@ test('the status message exposes completion-report failures for retry diagnostic
   assert.match(source, /completion report\(s\) failed/);
 });
 
+test('a resumed response must pass the same pool and local file verification', () => {
+  const pool = fs.readFileSync('src/services/mediaAssetPool.ts', 'utf8');
+  assert.match(pool, /const ok = code === 200 \|\| code === 206/);
+  assert.match(pool, /await confirmCachedFile\(item, finishedAsset\.name\)[^]*?if \(!verified\)[^]*?return;[^]*?onPoolReady\?\.\(item\)/);
+});
+
 test('a reused file and an individual download are playable before the batch ends', async () => {
   const items = ['reused', 'day-12', 'missed-event', 'bad-file'].map((id) => ({
     mediaVersionId: id, fileUrl: `https://example.invalid/${id}.mp4`, fileSize: '4096',
