@@ -930,7 +930,7 @@ const offlineCoverageRuntimeHashes = {
   'src/App.tsx': '2953cdc7dc239a1a4befa01e4cb8c83cd2dec5b6f17ea7effa7d9e83092096e9',
   'src/components/home/DownloadProgressOverlay.tsx': 'b7b2518af0bea905d88912eb7f826f10be3ebebebd28b20e641c3f84b780e7a5',
   'src/components/status/DeviceStatusOverlay.tsx': 'e1678eb98c7d22501911d05d1feb36b320519ad0de26277d50f75e05a3143351',
-  'src/contexts/RuntimeContext.tsx': '6c5a3b1c8623f415bb1d6e545d788dcb1e530ecd96028f541f97f303e332ffba',
+  'src/contexts/RuntimeContext.tsx': 'ab452f9f180625e3e681b9fd7cc6b690c327fb6436f6f54bee385f3d64e456ad',
   'src/pages/Home.tsx': 'f0ea3f6254c3e5fef44eb3c164aa54f143ce14a6ee1ca4c4c716c5f587175fc6',
   'src/pages/display/HD226Display.tsx': '31c074f0a8bb0a68589fd466327cbbcaac20714bf7054939dddb69e60b99b47e',
   'src/platform/ledPlaybackFile.ts': 'f0506d28fcfddc94ef5adb11c3aabcca69eee18f46462614aa7584baeea8bafc',

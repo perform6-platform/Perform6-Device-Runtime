@@ -1204,6 +1204,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     if (!isDeviceReady() || !deviceInfo || runtimeConfig.isSimulator) return;
     const id = window.setInterval(() => {
       const state = useRuntimeStore.getState();
+      if (state.syncState.runtimePhase === 'error') return;
       const onlineToday = onlineSchedule.current && scheduledToday(onlineSchedule.current);
       if (state.connectionStatus === 'online' && onlineToday) {
         if (state.playbackState.manifest?.deployment.currentDay !== onlineToday.rotationDay) {
