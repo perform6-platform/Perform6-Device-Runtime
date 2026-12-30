@@ -16,6 +16,7 @@ interface CachedPlaybackState {
   source?: OfflineManifestSource;
   profile?: HardwareProfile;
   mediaVersionIds?: string[];
+  verified?: true;
 }
 
 type OfflinePlayback =
@@ -67,6 +68,7 @@ export function savePlaybackManifestCache(
         manifest,
         source: syncData ? offlineSource(syncData) : undefined,
         profile,
+        verified: true,
         mediaVersionIds: syncData?.media?.map(({ mediaVersionId }) => mediaVersionId),
       }),
     );
@@ -79,7 +81,9 @@ export function offlineMediaRetentionIds(): string[] {
   try {
     const raw = localStorage.getItem(KEY);
     const saved = raw ? JSON.parse(raw) as CachedPlaybackState : null;
-    return saved?.source && scheduledToday(saved.source) ? saved.mediaVersionIds ?? [] : [];
+    return saved?.verified && saved.source && scheduledToday(saved.source)
+      ? saved.mediaVersionIds ?? []
+      : [];
   } catch {
     return [];
   }
@@ -91,7 +95,7 @@ export function loadOfflinePlayback(profile?: HardwareProfile): OfflinePlayback 
     if (!raw) return { state: 'empty' };
     const parsed = JSON.parse(raw) as Partial<CachedPlaybackState>;
     const savedAt = Date.parse(parsed.savedAt ?? '');
-    if (!Number.isFinite(savedAt) || Date.now() < savedAt - 60_000) {
+    if (!parsed.verified || !Number.isFinite(savedAt) || Date.now() < savedAt - 60_000) {
       return { state: 'unavailable' };
     }
     const sourceProfile = profile ?? parsed.profile;

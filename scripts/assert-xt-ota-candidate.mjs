@@ -936,7 +936,7 @@ const offlineCoverageRuntimeHashes = {
   'src/platform/ledPlaybackFile.ts': 'f0506d28fcfddc94ef5adb11c3aabcca69eee18f46462614aa7584baeea8bafc',
   'src/platform/xtOutputBridge.ts': '50b7a4e0b9a95cc4748d118dee36b90dce22e1ca6934b28fd959d1baac31f38a',
   'src/services/manifest.ts': 'faf79ef40def3ca454c5b946bc9b7a30d2bf5eebff3a44cccb0babc4af4eaff7',
-  'src/services/playbackManifestCache.ts': '2d709ef49da964f97a8b45147b9aecef037e1e997d0353191654b8b5e44a2f21',
+  'src/services/playbackManifestCache.ts': 'd120c0eb3cafa217d8387fdc561d6e0146a46001e5be83875592c3c19a4c5c54',
   'src/services/sdCacheBridge.ts': 'b878d3acf996d184bac219405df4b3db140a93d187c75c2451ed4ad4d84a0061',
   'src/services/sync.ts': '1cbfba8a2cd9c430edd807ce9d8bed4140d9e28dd703d4ec74cae23337ebcc1f',
   'src/services/syncEngine.ts': '16e940aa916684f22b832a7d4762111d4d9276f060c38ab32b17568f12b98000',

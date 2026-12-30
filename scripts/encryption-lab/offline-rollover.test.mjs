@@ -81,6 +81,12 @@ test('verified schedule works until facility midnight and legacy manifests canno
     schedule: [{ date: '2026-02-05', rotationDay: 36 }],
   };
   assert.equal(cache.loadOfflinePlayback('HD226').state, 'empty');
+  storage.set('perform6-playback-manifest', JSON.stringify({
+    savedAt: now.toISOString(),
+    manifest: { version: 'old-build', screens: [] },
+    source: syncData,
+  }));
+  assert.equal(cache.loadOfflinePlayback('HD226').state, 'unavailable');
   cache.savePlaybackManifestCache({ version: 'full-sync', screens: [] }, syncData, 'HD226');
   assert.equal(cache.loadOfflinePlayback('HD226').state, 'ready');
   now = new Date('2026-02-06T05:00:00Z');
