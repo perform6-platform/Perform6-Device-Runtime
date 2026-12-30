@@ -154,6 +154,40 @@ export async function downloadMediaBatchToSd(
     return { succeeded: [], downloaded: [], failed: [], failureReasons: {} };
   }
 
+  const realizedIds = new Set<string>();
+  const queuedIds = new Set<string>();
+  const realizationErrors: Record<string, string> = {};
+  const reports: Promise<void>[] = [];
+  let realization = Promise.resolve();
+  const enqueueRealization = (item: SyncMediaItem, retry = false) => {
+    const { mediaVersionId, fileSize } = item;
+    if (!retry && queuedIds.has(mediaVersionId)) return;
+    queuedIds.add(mediaVersionId);
+    // Only one AssetRealizer writes into the playback store at a time.
+    realization = realization.then(async () => {
+      if (realizedIds.has(mediaVersionId) && isPlayableMedia(mediaVersionId, fileSize)) return;
+      realizedIds.delete(mediaVersionId);
+      const result = await realizeMediaAssetsViaRealizer([item]);
+      if (!result.succeeded.includes(mediaVersionId) || !isPlayableMedia(mediaVersionId, fileSize)) {
+        realizationErrors[mediaVersionId] =
+          result.failureReasons[mediaVersionId] ?? 'AssetRealizer did not produce playable media';
+        return;
+      }
+      delete realizationErrors[mediaVersionId];
+      realizedIds.add(mediaVersionId);
+      reports.push(Promise.resolve().then(() => onProgress?.({
+        mediaVersionId,
+        bytesDownloaded: fileSize != null ? Number(fileSize) : 0,
+        totalBytes: fileSize != null ? Number(fileSize) : null,
+        status: 'done',
+      })).catch((error: unknown) => {
+        console.warn('[Perform6] Playable media progress callback failed', { mediaVersionId, error });
+      }));
+    }).catch((error: unknown) => {
+      realizationErrors[mediaVersionId] = error instanceof Error ? error.message : String(error);
+    });
+  };
+
   const result = await downloadMediaItemsViaAssetPool(
     items,
     async (progress) => {
@@ -169,40 +203,26 @@ export async function downloadMediaBatchToSd(
       }
       await onProgress?.(progress);
     },
-    options,
+    { ...options, onPoolReady: enqueueRealization },
   );
 
   if (result.busy) {
     return result;
   }
 
-  // Run for every pool-success item, including assets downloaded by an earlier
-  // release. This lets an OTA update repair the field player without downloading
-  // multi-GB media again.
+  // Collection completion also recovers files whose individual event was missed
+  // or whose backing pool object was not ready when the event arrived.
   const poolReadyIds = new Set([
     ...result.succeeded,
     ...result.downloaded,
   ]);
-  const poolReadyItems = items.filter((item) =>
-    poolReadyIds.has(item.mediaVersionId),
-  );
-  if (poolReadyItems.length > 0) {
-    for (const item of poolReadyItems) {
-      await onProgress?.({
-        mediaVersionId: item.mediaVersionId,
-        bytesDownloaded: item.fileSize != null ? Number(item.fileSize) : 0,
-        totalBytes: item.fileSize != null ? Number(item.fileSize) : null,
-        status: 'realizing',
-      });
-    }
+  for (const item of items) {
+    if (poolReadyIds.has(item.mediaVersionId)) enqueueRealization(item, true);
   }
-  const realized = await realizeMediaAssetsViaRealizer(poolReadyItems);
-  const realizedIds = new Set(
-    realized.succeeded.filter((id) => {
-      const item = items.find((candidate) => candidate.mediaVersionId === id);
-      return isPlayableMedia(id, item?.fileSize);
-    }),
-  );
+  await realization;
+  await Promise.all(reports);
+
+  for (const id of realizedIds) delete result.failureReasons[id];
 
   result.succeeded = result.succeeded.filter((id) => realizedIds.has(id));
   result.downloaded = result.downloaded.filter((id) => realizedIds.has(id));
@@ -210,26 +230,11 @@ export async function downloadMediaBatchToSd(
     if (realizedIds.has(id)) continue;
     if (!result.failed.includes(id)) result.failed.push(id);
     result.failureReasons[id] =
-      realized.failureReasons[id] ??
+      realizationErrors[id] ??
       result.failureReasons[id] ??
       'AssetRealizer did not produce playable media';
   }
-  for (const id of realized.failed) {
-    if (!result.failed.includes(id)) result.failed.push(id);
-    result.failureReasons[id] =
-      realized.failureReasons[id] ?? 'AssetRealizer did not produce playable media';
-  }
   result.failed = result.failed.filter((id) => !realizedIds.has(id));
-
-  for (const item of items) {
-    if (!realizedIds.has(item.mediaVersionId)) continue;
-    await onProgress?.({
-      mediaVersionId: item.mediaVersionId,
-      bytesDownloaded: item.fileSize != null ? Number(item.fileSize) : 0,
-      totalBytes: item.fileSize != null ? Number(item.fileSize) : null,
-      status: 'done',
-    });
-  }
 
   const missing = items.filter(
     (item) => !realizedIds.has(item.mediaVersionId),

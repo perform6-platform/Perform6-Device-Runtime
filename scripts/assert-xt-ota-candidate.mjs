@@ -942,6 +942,8 @@ const offlineCoverageRuntimeHashes = {
   'src/services/syncEngine.ts': '16e940aa916684f22b832a7d4762111d4d9276f060c38ab32b17568f12b98000',
   'src/services/touchProgramGate.ts': '3fe817724645e242f706cb60d4d26a6e4f7903f3a94d7b894d8d3a7a54816e33',
   'src/stores/runtimeStore.ts': '50f755244ddcca1047e46eee51c4ebb46f1f5d79c939ee3c811e0427eff54b1f',
+  'src/services/media.ts': 'c461065276b3ee7ded1f2c0295f8c96f1d3e505ebe88ade02d6b1d750d64df3c',
+  'src/services/mediaAssetPool.ts': 'e33b02711f09b5e97a7c00de50ec12cb6559c6d4f3e8e9b60fa659434a0179d5',
 };
 reviewedProbeHashesByVersion['1.5.94'] = offlineCoverageRuntimeHashes;
 reviewedProbeHashesByVersion['2.1.19'] = offlineCoverageRuntimeHashes;

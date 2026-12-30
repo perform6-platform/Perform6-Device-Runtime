@@ -653,7 +653,10 @@ export async function cancelMediaAssetPoolFetch(): Promise<void> {
 export async function downloadMediaItemsViaAssetPool(
   items: SyncMediaItem[],
   onProgress?: (progress: SdDownloadProgress) => void | Promise<void>,
-  options?: { manifest?: import('../shared/types').PlaybackManifest | null },
+  options?: {
+    manifest?: import('../shared/types').PlaybackManifest | null;
+    onPoolReady?: (item: SyncMediaItem) => void;
+  },
 ): Promise<{
   succeeded: string[];
   downloaded: string[];
@@ -697,6 +700,7 @@ export async function downloadMediaItemsViaAssetPool(
     if (hasSdCachedMedia(item.mediaVersionId)) {
       already.push(item);
       succeeded.push(item.mediaVersionId);
+      options?.onPoolReady?.(item);
       continue;
     }
     const marked = getMediaPoolPath(item.mediaVersionId);
@@ -707,6 +711,7 @@ export async function downloadMediaItemsViaAssetPool(
         markSdDownloadConfirmed(item.mediaVersionId);
         already.push(item);
         succeeded.push(item.mediaVersionId);
+        options?.onPoolReady?.(item);
         continue;
       }
       clearMediaPoolPathMarks([item.mediaVersionId]);
@@ -1003,6 +1008,7 @@ export async function downloadMediaItemsViaAssetPool(
               doneCount: completedFiles,
               totalCount: items.length,
             });
+            options?.onPoolReady?.(item);
             const nextAsset = needFetch.find((asset) => {
               const nextId = byName.get(asset.name)?.mediaVersionId;
               return Boolean(nextId && !completedIds.has(nextId));
