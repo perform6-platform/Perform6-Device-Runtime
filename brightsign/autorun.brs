@@ -1545,6 +1545,17 @@ Sub ApplyNativePlayback(st as Object, payload as Object, msgPort as Object, stat
     TraceFnExit("ApplyNativePlayback", "stale-command-ignored")
     return
   end if
+  if g.p6Profile = "XT2145" and PayloadBool(payload, "idle", false) then
+    if restartNonce = st.nonce and st.idleShown = true then
+      WriteXtPlaybackStatus(st, "offline-window-idle", false)
+      return
+    end if
+    st.nonce = restartNonce
+    EnsureLedIdleForStates(states)
+    WriteXtPlaybackStatus(st, "offline-window-idle", false)
+    PostPlaybackAck(states, st, payload, true, "offline-window-idle")
+    return
+  end if
   ' Fail before mutating transport state. A missing/mismatched key must leave
   ' the currently playing plaintext asset and all control paths untouched.
   if Len(encryptionAssetId) > 0 then
@@ -1983,6 +1994,10 @@ Sub ApplyOneLedPlaybackCommand(states as Object, msgPort as Object, aa as Object
   end if
 
   src = PayloadString(aa, "src")
+  if target = "led" and PayloadBool(aa, "idle", false) then
+    ApplyNativePlayback(st, aa, msgPort, states)
+    return
+  end if
   fallbackSrc = PayloadString(aa, "fallbackSrc")
   playSrc = src
   if not IsPlayableNativeSrc(playSrc) then playSrc = fallbackSrc
@@ -3078,6 +3093,12 @@ Sub Main()
   ' Cache/OTA workers created AFTER HtmlWidget.Show (EnsureDeferredWorkers).
 
   if profile = "XT2145" and multiOutput then
+    ' A new runtime must validate today's schedule before a prior HDMI-2
+    ' command can play. Clear command files before starting the widget.
+    DeleteFile("SD:/perform6-led-playback.json")
+    DeleteFile("/storage/sd/perform6-led-playback.json")
+    DeleteFile("SD:/perform6-xt-playback.json")
+    DeleteFile("/storage/sd/perform6-xt-playback.json")
     ' Order (BrightSign multi-out + decoder budget): HtmlWidget Show FIRST, then
     ' exactly ONE HDMI-2 roVideoPlayer. Never allocate a pre-HTML LED player.
     SafePrint("=== Perform6: XT React HDMI-1 + native video HDMI-2 ===")
@@ -3136,11 +3157,6 @@ Sub Main()
     ProcessOpsOnBoot(ledStates)
     TraceLog("MAIN|xt|ops-ready")
     FlushLedLog()
-    ' Resume last known content immediately — do not wait for the JS bridge.
-    FlushLedLog()
-    MaybeResumePlaybackFromFile(ledStates, msgPort, "boot")
-    Sleep(1500)
-    MaybeResumePlaybackFromFile(ledStates, msgPort, "boot2")
     FlushLedLog()
   else if profile = "XC4055" and multiOutput then
     ' Same order as XT: HtmlWidget Show first, then one player per LED output.

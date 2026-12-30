@@ -15,6 +15,8 @@ import SimulatorLauncher from './simulator/SimulatorLauncher';
 import XT2145Simulator from './simulator/XT2145Simulator';
 import XC4055Simulator from './simulator/XC4055Simulator';
 import HD226Simulator from './simulator/HD226Simulator';
+import { useRuntimeStore } from './stores/runtimeStore';
+import perform6Logo from './assets/Perform6-approved-logo.svg';
 
 function RootRedirect() {
   if (runtimeConfig.isSimulator) {
@@ -36,6 +38,16 @@ function Paired({ children }: { children: React.ReactNode }) {
 
 function DeviceCanvas({ children }: { children: React.ReactNode }) {
   return <BluefinMasterFrame>{children}</BluefinMasterFrame>;
+}
+
+function TouchPlayback() {
+  const restricted = useRuntimeStore((state) => state.playbackRestricted);
+  if (!restricted) return <Home />;
+  return (
+    <main className="flex h-full w-full items-center justify-center bg-black">
+      <img src={perform6Logo} alt="Perform6" className="h-auto w-[min(44vw,1680px)]" />
+    </main>
+  );
 }
 
 export default function App() {
@@ -115,7 +127,7 @@ export default function App() {
             ) : (
               <RequirePaired redirectTo="/pairing">
                 {/* XT HDMI-1 stays native 1920×1080; HDMI-2 is independent 4K native video. */}
-                <Home />
+                <TouchPlayback />
               </RequirePaired>
             )
           }

@@ -923,11 +923,36 @@ const legacyKeyCasingRuntimeHashes = {
 };
 reviewedProbeHashesByVersion['1.5.93'] = legacyKeyCasingRuntimeHashes;
 reviewedProbeHashesByVersion['2.1.18'] = legacyKeyCasingRuntimeHashes;
+// Offline coverage enforcement and program readiness in the shared runtime.
+const offlineCoverageRuntimeHashes = {
+  ...legacyKeyCasingRuntimeHashes,
+  'brightsign/autorun.brs': 'a4e719d6b4f7cf3a4deafe904f9f18db6cd696d039df74fe9dbb26b9b8a10155',
+  'src/App.tsx': '2953cdc7dc239a1a4befa01e4cb8c83cd2dec5b6f17ea7effa7d9e83092096e9',
+  'src/components/home/DownloadProgressOverlay.tsx': 'b7b2518af0bea905d88912eb7f826f10be3ebebebd28b20e641c3f84b780e7a5',
+  'src/components/status/DeviceStatusOverlay.tsx': 'e1678eb98c7d22501911d05d1feb36b320519ad0de26277d50f75e05a3143351',
+  'src/contexts/RuntimeContext.tsx': 'ab452f9f180625e3e681b9fd7cc6b690c327fb6436f6f54bee385f3d64e456ad',
+  'src/pages/Home.tsx': 'f0ea3f6254c3e5fef44eb3c164aa54f143ce14a6ee1ca4c4c716c5f587175fc6',
+  'src/pages/display/HD226Display.tsx': '31c074f0a8bb0a68589fd466327cbbcaac20714bf7054939dddb69e60b99b47e',
+  'src/platform/ledPlaybackFile.ts': 'f0506d28fcfddc94ef5adb11c3aabcca69eee18f46462614aa7584baeea8bafc',
+  'src/platform/xtOutputBridge.ts': '50b7a4e0b9a95cc4748d118dee36b90dce22e1ca6934b28fd959d1baac31f38a',
+  'src/services/manifest.ts': 'faf79ef40def3ca454c5b946bc9b7a30d2bf5eebff3a44cccb0babc4af4eaff7',
+  'src/services/playbackManifestCache.ts': 'd120c0eb3cafa217d8387fdc561d6e0146a46001e5be83875592c3c19a4c5c54',
+  'src/services/sdCacheBridge.ts': 'b878d3acf996d184bac219405df4b3db140a93d187c75c2451ed4ad4d84a0061',
+  'src/services/sync.ts': '1cbfba8a2cd9c430edd807ce9d8bed4140d9e28dd703d4ec74cae23337ebcc1f',
+  'src/services/syncEngine.ts': '16e940aa916684f22b832a7d4762111d4d9276f060c38ab32b17568f12b98000',
+  'src/services/touchProgramGate.ts': '3fe817724645e242f706cb60d4d26a6e4f7903f3a94d7b894d8d3a7a54816e33',
+  'src/stores/runtimeStore.ts': '50f755244ddcca1047e46eee51c4ebb46f1f5d79c939ee3c811e0427eff54b1f',
+  'src/services/media.ts': '842151a8b9bf0eb387e56890dd33c146db67a2437c19162b7db8e4bd0b63311c',
+  'src/services/mediaAssetPool.ts': 'c157abd971a385c5fc1ecbb8d0599288905a231306acc1bab38bff6563e75759',
+};
+reviewedProbeHashesByVersion['1.5.94'] = offlineCoverageRuntimeHashes;
+reviewedProbeHashesByVersion['2.1.19'] = offlineCoverageRuntimeHashes;
 const reviewedProbeHashes = reviewedProbeHashesByVersion[version];
 const offlineHtmlKeyRelease = reviewedProbeHashes === offlineHtmlKeyRuntimeHashes ||
   reviewedProbeHashes === hdKeyBridgeRuntimeHashes ||
   reviewedProbeHashes === playableCacheRuntimeHashes ||
-  reviewedProbeHashes === legacyKeyCasingRuntimeHashes;
+  reviewedProbeHashes === legacyKeyCasingRuntimeHashes ||
+  reviewedProbeHashes === offlineCoverageRuntimeHashes;
 const dormantProbe = reviewedProbeHashes != null;
 const allowedRuntimeDelta = new Set(dormantProbe ? Object.keys(reviewedProbeHashes) : [
   'src/services/assetPoolBootstrap.ts',
@@ -1108,9 +1133,9 @@ const manifest = JSON.parse(
 if (manifest.profile !== 'XT2145' || manifest.version !== version) {
   fail(`manifest identity mismatch: ${manifest.profile ?? '?'} ${manifest.version ?? '?'}`);
 }
-const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '1.5.90' || version === '1.5.91' || version === '1.5.92' || version === '1.5.93'
+const expectedEdition = version === '1.5.81' || version === '1.5.82' || version === '1.5.84' || version === '1.5.85' || version === '1.5.86' || version === '1.5.87' || version === '1.5.88' || version === '1.5.89' || version === '1.5.90' || version === '1.5.91' || version === '1.5.92' || version === '1.5.93' || version === '1.5.94'
   ? 'fitness'
-  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' || version === '2.1.15' || version === '2.1.16' || version === '2.1.17' || version === '2.1.18'
+  : version === '2.1.3' || version === '2.1.4' || version === '2.1.5' || version === '2.1.8' || version === '2.1.9' || version === '2.1.10' || version === '2.1.11' || version === '2.1.12' || version === '2.1.13' || version === '2.1.14' || version === '2.1.15' || version === '2.1.16' || version === '2.1.17' || version === '2.1.18' || version === '2.1.19'
     ? 'golf'
     : null;
 if (expectedEdition && manifest.edition !== expectedEdition) {

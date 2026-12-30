@@ -14,6 +14,7 @@ type DownloadProgressOverlayProps = {
   programsTotalCount: number;
   programLabel?: string;
   onReturnToMenu?: () => void;
+  unavailableReason?: 'offline' | 'unassigned';
 };
 
 export function DownloadProgressOverlay({
@@ -22,7 +23,25 @@ export function DownloadProgressOverlay({
   programsTotalCount,
   programLabel,
   onReturnToMenu,
+  unavailableReason,
 }: DownloadProgressOverlayProps) {
+  if (programLabel && unavailableReason) {
+    return (
+      <div className="p6-download-overlay__scrim">
+        <aside className="p6-download-overlay p6-download-overlay--focused" role="dialog" aria-modal="true" aria-label="Program unavailable">
+          <h2 className="p6-download-overlay__heading">{programLabel} is unavailable.</h2>
+          <p className="p6-download-overlay__message">
+            {unavailableReason === 'offline'
+              ? 'Reconnect the player to download this program.'
+              : 'No video is assigned to this program today.'}
+          </p>
+          <button type="button" className="p6-download-overlay__return" onClick={onReturnToMenu}>
+            RETURN TO MENU
+          </button>
+        </aside>
+      </div>
+    );
+  }
   const eta = formatEta(ui.etaSeconds);
   const filePercent = formatPercent(ui.fileBytesDownloaded, ui.fileBytesTotal);
   const batchPercent = formatPercent(ui.batchBytesDownloaded, ui.batchBytesTotal);

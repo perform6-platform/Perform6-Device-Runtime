@@ -31,6 +31,7 @@ interface RuntimeStoreState {
   connectionStatus: ConnectionStatus;
   syncState: SyncState;
   playbackState: PlaybackState;
+  playbackRestricted: boolean;
   lastHeartbeatAt: string | null;
   heartbeatOk: boolean;
   startedAt: number;
@@ -59,6 +60,7 @@ interface RuntimeStoreState {
   setConnectionStatus: (status: ConnectionStatus) => void;
   setSyncState: (partial: Partial<SyncState>) => void;
   setPlaybackManifest: (manifest: PlaybackManifest | null) => void;
+  setPlaybackRestricted: (restricted: boolean) => void;
   setDisplayVideoSrc: (
     src: string | null,
     meta?: {
@@ -112,6 +114,7 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
   connectionStatus: 'connecting',
   syncState: emptySync,
   playbackState: emptyPlayback,
+  playbackRestricted: false,
   lastHeartbeatAt: null,
   heartbeatOk: false,
   startedAt: Date.now(),
@@ -135,6 +138,18 @@ export const useRuntimeStore = create<RuntimeStoreState>((set, get) => ({
     }),
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
   setSyncState: (partial) => set({ syncState: { ...get().syncState, ...partial } }),
+  setPlaybackRestricted: (playbackRestricted) => {
+    if (get().playbackRestricted === playbackRestricted) return;
+    if (playbackRestricted) {
+      get().setDisplayVideoSrc(null);
+      get().setDisplayVideoEndedHandler(null);
+      get().resetDisplayControls();
+      get().setPlaybackManifest(null);
+    }
+    set({ playbackRestricted, ...(playbackRestricted ? {
+      displayRestartNonce: get().displayRestartNonce + 1,
+    } : {}) });
+  },
   setPlaybackManifest: (manifest) =>
     set({
       playbackState: {

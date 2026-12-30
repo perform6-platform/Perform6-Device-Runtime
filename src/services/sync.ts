@@ -138,8 +138,8 @@ export async function reportDownloadProgress(
 export async function reportSyncStatus(
   auth: DeviceAuthContext,
   payload: SyncStatusRequest,
-): Promise<void> {
-  await apiFetchData<unknown>('/sync/status', {
+): Promise<{ status: 'SUCCESS' | 'FAILED' }> {
+  return apiFetchData<{ status: 'SUCCESS' | 'FAILED' }>('/sync/status', {
     method: 'POST',
     token: auth.apiToken,
     deviceId: auth.deviceId,

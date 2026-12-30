@@ -49,7 +49,8 @@ import {
 import { getSdStorageForHeartbeat } from '../services/sdStorageInfo';
 import {
   clearPlaybackManifestCache,
-  loadPlaybackManifestCache,
+  scheduledToday,
+  loadOfflinePlayback,
   savePlaybackManifestCache,
 } from '../services/playbackManifestCache';
 import {
@@ -115,6 +116,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const setConnectionStatus = useRuntimeStore((s) => s.setConnectionStatus);
   const setSyncState = useRuntimeStore((s) => s.setSyncState);
   const setPlaybackManifest = useRuntimeStore((s) => s.setPlaybackManifest);
+  const setPlaybackRestricted = useRuntimeStore((s) => s.setPlaybackRestricted);
   const setHeartbeat = useRuntimeStore((s) => s.setHeartbeat);
   const pendingRoute = useRuntimeStore((s) => s.pendingRoute);
   const setSimulatorSession = useRuntimeStore((s) => s.setSimulatorSession);
@@ -131,6 +133,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const mediaSyncStartedAtRef = useRef(0);
   const otaSyncStartedAtRef = useRef(0);
   const pendingMediaSyncRef = useRef<RemoteSyncNowOptions | null>(null);
+  const onlineSchedule = useRef<Parameters<typeof scheduledToday>[0] | null>(null);
   const runSyncNowRef = useRef<(forceOrOptions?: boolean | RemoteSyncNowOptions) => Promise<void>>(
     async () => {},
   );
@@ -365,8 +368,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         },
         info.hardwareProfile,
         {
-          onManifest: (earlyManifest) => {
-            if (earlyManifest) {
+          onManifest: (earlyManifest, syncData) => {
+            if (!runMedia) return;
+            setConnectionStatus('online');
+            onlineSchedule.current = earlyManifest
+              ? { device: syncData.device, schedule: syncData.schedule }
+              : null;
+            if (earlyManifest && scheduledToday(syncData)) {
+              setPlaybackRestricted(false);
               setPlaybackManifest(earlyManifest);
             }
           },
@@ -383,12 +392,13 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         // Media landed in perform6-media (pool realize or autorun) inside runSyncEngine.
         // Incomplete playable cache still keeps the current schedule on screen.
         if (result.manifest) {
-          setPlaybackManifest(result.manifest);
-          savePlaybackManifestCache(
-            result.manifest,
-            result.syncData,
-            info.hardwareProfile,
-          );
+          if (runMedia && result.verifiedMediaSync && result.syncData) {
+            savePlaybackManifestCache(result.manifest, result.syncData, info.hardwareProfile);
+          }
+          if (runMedia && !result.otaApplied && result.syncData && scheduledToday(result.syncData)) {
+            setPlaybackRestricted(false);
+            setPlaybackManifest(result.manifest);
+          }
           setSyncState({
             lastCheckAt: new Date().toISOString(),
             lastSyncAt: new Date().toISOString(),
@@ -436,11 +446,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             null;
           const unattached = !deploymentId;
           if (unattached) {
-            setPlaybackManifest(null);
+            onlineSchedule.current = null;
+            setPlaybackRestricted(true);
             clearPlaybackManifestCache();
-            useRuntimeStore.getState().setDisplayVideoSrc(null);
-            useRuntimeStore.getState().setDisplayVideoEndedHandler(null);
-            useRuntimeStore.getState().resetDisplayControls();
           }
           setSyncState({
             lastCheckAt: new Date().toISOString(),
@@ -475,14 +483,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const offlineManifest = result.offlineUnavailable
-        ? loadPlaybackManifestCache(info.hardwareProfile)
-        : null;
-      if (offlineManifest) {
+      if (result.offlineUnavailable) {
+        onlineSchedule.current = null;
+        const offline = loadOfflinePlayback(info.hardwareProfile);
         // Expected cold-boot path when the venue has no internet: keep the last
         // completed schedule active and retry normal sync in the background.
         // Server/auth/content errors remain fatal and never use this fallback.
-        setPlaybackManifest(offlineManifest);
+        setPlaybackRestricted(offline.state !== 'ready');
+        if (offline.state === 'ready') setPlaybackManifest(offline.manifest);
         setSyncState({
           lastCheckAt: new Date().toISOString(),
           inProgress: false,
@@ -492,8 +500,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         setConnectionStatus('offline');
         pushDebugLog({
           category: 'sync',
-          message: 'Sync unavailable — continuing with cached offline schedule',
-          data: { screens: offlineManifest.screens.length },
+          message: 'Sync unavailable — checked offline schedule',
+          data: { state: offline.state },
         });
         return;
       }
@@ -532,6 +540,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     pushDebugLog,
     setConnectionStatus,
     setPlaybackManifest,
+    setPlaybackRestricted,
     setSyncState,
   ]);
   runSyncNowRef.current = runSyncNow;
@@ -1178,24 +1187,39 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isDeviceReady() || !deviceInfo) return;
-    const cached = loadPlaybackManifestCache(deviceInfo.hardwareProfile);
-    if (cached) {
-      setPlaybackManifest(cached);
+    const cached = loadOfflinePlayback(deviceInfo.hardwareProfile);
+    setPlaybackRestricted(cached.state !== 'ready');
+    if (cached.state === 'ready') {
+      setPlaybackManifest(cached.manifest);
       pushDebugLog({
         category: 'playback',
         message: 'Restored offline playback manifest from cache',
-        data: { screens: cached.screens.length },
+        data: { screens: cached.manifest.screens.length },
       });
     }
-  }, [deviceInfo, hasCredentials, pushDebugLog, setPlaybackManifest]);
+  }, [deviceInfo, hasCredentials, pushDebugLog, setPlaybackManifest, setPlaybackRestricted]);
 
   // Re-pick the cached day's file at local midnight. Does not download or touch OTA.
   useEffect(() => {
     if (!isDeviceReady() || !deviceInfo || runtimeConfig.isSimulator) return;
     const id = window.setInterval(() => {
-      const rebuilt = loadPlaybackManifestCache(deviceInfo.hardwareProfile);
-      if (!rebuilt) return;
-      const current = useRuntimeStore.getState().playbackState.manifest;
+      const state = useRuntimeStore.getState();
+      if (state.syncState.runtimePhase === 'error') return;
+      const onlineToday = onlineSchedule.current && scheduledToday(onlineSchedule.current);
+      if (state.connectionStatus === 'online' && onlineToday) {
+        if (state.playbackState.manifest?.deployment.currentDay !== onlineToday.rotationDay) {
+          void runSyncNowRef.current();
+        }
+        return;
+      }
+      if (state.connectionStatus === 'online' && onlineSchedule.current) {
+        void runSyncNowRef.current();
+      }
+      const offline = loadOfflinePlayback(deviceInfo.hardwareProfile);
+      setPlaybackRestricted(offline.state !== 'ready');
+      if (offline.state !== 'ready') return;
+      const rebuilt = offline.manifest;
+      const current = state.playbackState.manifest;
       if (current?.deployment.currentDay === rebuilt.deployment.currentDay) return;
       setPlaybackManifest(rebuilt);
       pushDebugLog({
@@ -1205,7 +1229,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       });
     }, 60_000);
     return () => window.clearInterval(id);
-  }, [deviceInfo, hasCredentials, pushDebugLog, setPlaybackManifest]);
+  }, [deviceInfo, hasCredentials, pushDebugLog, setPlaybackManifest, setPlaybackRestricted]);
 
   useEffect(() => {
     if (!isDeviceReady() || !deviceInfo) return;

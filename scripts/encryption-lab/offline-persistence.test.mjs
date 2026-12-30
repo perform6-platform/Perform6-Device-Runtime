@@ -63,12 +63,12 @@ test('offline cache stores only schedule inputs and recalculates rotation', () =
 test('only a completed successful sync replaces the persistent offline schedule', () => {
   assert.match(
     runtime,
-    /if \(result\.manifest\) \{[^]*?savePlaybackManifestCache\(\s*result\.manifest,\s*result\.syncData,\s*info\.hardwareProfile/,
+    /if \(runMedia && result\.verifiedMediaSync && result\.syncData\) \{\s*savePlaybackManifestCache\(result\.manifest, result\.syncData, info\.hardwareProfile\)/,
   );
-  const early = runtime.match(/onManifest: \(earlyManifest\) => \{[^]*?\n\s*\},/)?.[0];
+  const early = runtime.match(/onManifest: \(earlyManifest, syncData\) => \{[^]*?\n\s*\},/)?.[0];
   assert.ok(early, 'early manifest callback missing');
   assert.doesNotMatch(early, /savePlaybackManifestCache/);
-  assert.match(runtime, /loadPlaybackManifestCache\(deviceInfo\.hardwareProfile\)/);
+  assert.match(runtime, /loadOfflinePlayback\(deviceInfo\.hardwareProfile\)/);
 });
 
 test('network-only sync failure keeps a valid cached schedule active', () => {
@@ -78,16 +78,16 @@ test('network-only sync failure keeps a valid cached schedule active', () => {
   );
   assert.match(
     runtime,
-    /const offlineManifest = result\.offlineUnavailable[^]*?loadPlaybackManifestCache\(info\.hardwareProfile\)/,
+    /if \(result\.offlineUnavailable\) \{[^]*?loadOfflinePlayback\(info\.hardwareProfile\)/,
   );
   assert.match(
     runtime,
-    /if \(offlineManifest\) \{[^]*?setPlaybackManifest\(offlineManifest\)[^]*?error: null,[^]*?runtimePhase: 'ready'[^]*?setConnectionStatus\('offline'\)/,
+    /if \(offline\.state === 'ready'\) setPlaybackManifest\(offline\.manifest\)[^]*?error: null,[^]*?runtimePhase: 'ready'[^]*?setConnectionStatus\('offline'\)/,
   );
 });
 
 test('non-network sync failures remain fatal even when a cache exists', () => {
-  const fallbackStart = runtime.indexOf('const offlineManifest = result.offlineUnavailable');
+  const fallbackStart = runtime.indexOf('if (result.offlineUnavailable)');
   const fatalStart = runtime.indexOf("runtimePhase: 'error'", fallbackStart);
   assert.ok(fallbackStart >= 0, 'offline fallback missing');
   assert.ok(fatalStart > fallbackStart, 'fatal fallback must remain after offline branch');

@@ -127,6 +127,7 @@ export default function Home() {
   const previewDownloadSource = downloadCardPreview();
   const { playbackState, setDisplayVideoSrc } = useDisplayPlayback();
   const { runSyncNow } = useSync();
+  const connectionStatus = useRuntimeStore((s) => s.connectionStatus);
   const resetDisplayControls = useRuntimeStore((s) => s.resetDisplayControls);
   const setDisplayVideoLoop = useRuntimeStore((s) => s.setDisplayVideoLoop);
   const setDisplayPaused = useRuntimeStore((s) => s.setDisplayPaused);
@@ -173,8 +174,16 @@ export default function Home() {
     setFullProgramOpen(source === 'full-program');
   }, []);
 
+  const isProgramReady = (source: ActiveSession['source']) =>
+    isSlotReady(source) && Boolean({
+      'start-here': touchVideos.startHere,
+      phase1: touchVideos.phase1,
+      phase2: touchVideos.phase2,
+      'full-program': touchVideos.fullProgram,
+    }[source]);
+
   const pendingDownloadReady = pendingDownloadSource
-    ? isSlotReady(pendingDownloadSource)
+    ? isProgramReady(pendingDownloadSource)
     : false;
 
   useEffect(() => {
@@ -454,7 +463,7 @@ export default function Home() {
   }, [closeOverview, setDisplayPaused]);
 
   const handleStartHereOpen = () => {
-    if (!isSlotReady('start-here')) {
+    if (!isProgramReady('start-here')) {
       setPendingDownloadSource('start-here');
       return;
     }
@@ -462,7 +471,7 @@ export default function Home() {
   };
 
   const handlePhase1Open = () => {
-    if (!isSlotReady('phase1')) {
+    if (!isProgramReady('phase1')) {
       setPendingDownloadSource('phase1');
       return;
     }
@@ -470,7 +479,7 @@ export default function Home() {
   };
 
   const handlePhase2Open = () => {
-    if (!isSlotReady('phase2')) {
+    if (!isProgramReady('phase2')) {
       setPendingDownloadSource('phase2');
       return;
     }
@@ -478,7 +487,7 @@ export default function Home() {
   };
 
   const handleFullProgramOpen = () => {
-    if (!isSlotReady('full-program')) {
+    if (!isProgramReady('full-program')) {
       setPendingDownloadSource('full-program');
       return;
     }
@@ -729,7 +738,7 @@ export default function Home() {
         }
       />
 
-      {showDownloadOverlay && !pendingDownloadSource ? (
+      {showDownloadOverlay && !pendingDownloadSource && connectionStatus !== 'offline' ? (
         <DownloadProgressOverlay
           ui={downloadUi}
           programsReadyCount={programsReadyCount}
@@ -743,6 +752,11 @@ export default function Home() {
           programsReadyCount={programsReadyCount}
           programsTotalCount={programsTotalCount}
           programLabel={SESSION_LABEL[pendingDownloadSource]}
+          unavailableReason={
+            !getTouchSlotMedia(playbackState.manifest, pendingDownloadSource).mediaVersionId
+              ? 'unassigned'
+              : connectionStatus === 'offline' ? 'offline' : undefined
+          }
           onReturnToMenu={() => setPendingDownloadSource(null)}
         />
       ) : null}

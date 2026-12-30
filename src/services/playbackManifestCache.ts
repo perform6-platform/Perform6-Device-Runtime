@@ -1,6 +1,7 @@
 import type { HardwareProfile, PlaybackManifest } from '../shared/types';
 import type { SyncCheckResponseData } from '../shared/types/api';
 import { buildRuntimeManifest } from './manifest';
+import { civilDateInTimeZone } from './scheduleClock';
 
 const KEY = 'perform6-playback-manifest';
 
@@ -14,6 +15,21 @@ interface CachedPlaybackState {
   manifest: PlaybackManifest;
   source?: OfflineManifestSource;
   profile?: HardwareProfile;
+  mediaVersionIds?: string[];
+  verified?: true;
+}
+
+type OfflinePlayback =
+  | { state: 'ready'; manifest: PlaybackManifest }
+  | { state: 'unavailable' }
+  | { state: 'empty' };
+
+export function scheduledToday(
+  source: Pick<SyncCheckResponseData, 'device' | 'schedule'>,
+  now = new Date(),
+) {
+  const today = civilDateInTimeZone(now, source.device?.scheduleTimeZone);
+  return source.schedule?.find(({ date }) => date === today);
 }
 
 function offlineSource(syncData: SyncCheckResponseData): OfflineManifestSource {
@@ -52,6 +68,8 @@ export function savePlaybackManifestCache(
         manifest,
         source: syncData ? offlineSource(syncData) : undefined,
         profile,
+        verified: true,
+        mediaVersionIds: syncData?.media?.map(({ mediaVersionId }) => mediaVersionId),
       }),
     );
   } catch {
@@ -59,31 +77,41 @@ export function savePlaybackManifestCache(
   }
 }
 
-export function loadPlaybackManifestCache(profile?: HardwareProfile): PlaybackManifest | null {
+export function offlineMediaRetentionIds(): string[] {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedPlaybackState>;
-    if (!parsed?.manifest?.screens || !Array.isArray(parsed.manifest.screens)) {
-      return null;
-    }
+    const saved = raw ? JSON.parse(raw) as CachedPlaybackState : null;
+    return saved?.verified && saved.source && scheduledToday(saved.source)
+      ? saved.mediaVersionIds ?? []
+      : [];
+  } catch {
+    return [];
+  }
+}
 
+export function loadOfflinePlayback(profile?: HardwareProfile): OfflinePlayback {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return { state: 'empty' };
+    const parsed = JSON.parse(raw) as Partial<CachedPlaybackState>;
+    const savedAt = Date.parse(parsed.savedAt ?? '');
+    if (!parsed.verified || !Number.isFinite(savedAt) || Date.now() < savedAt - 60_000) {
+      return { state: 'unavailable' };
+    }
     const sourceProfile = profile ?? parsed.profile;
-    if (parsed.source && sourceProfile) {
+    if (parsed.source && sourceProfile && scheduledToday(parsed.source)) {
       const rebuilt = buildRuntimeManifest(
         {
-          syncJobId: parsed.manifest.version,
+          syncJobId: parsed.manifest?.version ?? 'offline',
           ...parsed.source,
         },
         sourceProfile,
       );
-      if (rebuilt) return rebuilt;
+      if (rebuilt) return { state: 'ready', manifest: rebuilt };
     }
-
-    // Backward compatibility for the manifest-only cache written by 1.5.81.
-    return parsed.manifest;
+    return { state: 'unavailable' };
   } catch {
-    return null;
+    return { state: 'unavailable' };
   }
 }
 

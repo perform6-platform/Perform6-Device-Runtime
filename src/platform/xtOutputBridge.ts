@@ -92,6 +92,7 @@ function buildPayload(): {
   muted: string;
   volumePercent: string;
   restartNonce: string;
+  idle: boolean;
 } {
   const state = useRuntimeStore.getState();
   const meta = state.displayPlaybackMeta;
@@ -116,6 +117,7 @@ function buildPayload(): {
         : Math.max(0, Math.min(100, Math.round(state.displayVolume * 100))),
     ),
     restartNonce,
+    idle: state.playbackRestricted,
   };
 }
 
@@ -147,6 +149,12 @@ function reportNativeHdmiTelemetry(status: ReturnType<typeof readXtPlaybackStatu
   if (!status) return;
 
   const state = useRuntimeStore.getState();
+  if (state.playbackRestricted) {
+    if (nativeTelemetryScreenKey) clearScreenPlayback(nativeTelemetryScreenKey);
+    nativeTelemetryScreenKey = '';
+    nativeTelemetrySignature = '';
+    return;
+  }
   const meta = state.displayPlaybackMeta;
   const src = asString(status.src) || nativePlayableSrc(
     state.displayVideoSrc,
@@ -206,7 +214,7 @@ function reportNativeHdmiTelemetry(status: ReturnType<typeof readXtPlaybackStatu
  */
 function postTouchPlayback(port: BrightSignMessagePort | null, force = false): void {
   const payload = buildPayload();
-  if (!payload.src) return;
+  if (!payload.src && !payload.idle) return;
 
   // PlayFile only after AssetRealizer has written the .mp4. A pool object is
   // not a playable file and reasserting it flashes the idle logo.
@@ -279,6 +287,13 @@ function pollPlaybackStatus(port: BrightSignMessagePort | null): void {
   }
 
   const state = useRuntimeStore.getState();
+  if (state.playbackRestricted && status?.detail !== 'offline-window-idle') {
+    if (Date.now() - lastReassertAt >= REASSERT_MS) {
+      lastReassertAt = Date.now();
+      postTouchPlayback(port, true);
+    }
+    return;
+  }
   const mediaVersionId = state.displayPlaybackMeta?.mediaVersionId;
   if (mediaVersionId && !getSdCachedUrl(mediaVersionId)) {
     // Not realized yet — do not hammer PlayFile. Leave the idle logo static.
@@ -400,6 +415,7 @@ export function initXtOutputBridge(): void {
       lastBridgeAckNonce = '';
     }
     if (
+      state.playbackRestricted !== previous.playbackRestricted ||
       state.displayVideoSrc !== previous.displayVideoSrc ||
       state.displayPlaybackMeta !== previous.displayPlaybackMeta ||
       state.displayVideoLoop !== previous.displayVideoLoop ||

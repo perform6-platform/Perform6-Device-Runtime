@@ -28,6 +28,7 @@ export interface LedPlaybackCommand {
   muted: string;
   volumePercent: string;
   restartNonce: string;
+  idle?: boolean;
   writtenAt: string;
 }
 
@@ -71,6 +72,7 @@ function signatureOf(file: LedPlaybackFile): string {
       [
         c.target,
         c.src,
+        c.idle,
         c.mediaVersionId,
         c.encryptionAssetId,
         c.restartNonce,
@@ -160,6 +162,7 @@ function writeFileSync(file: LedPlaybackFile): boolean {
       type: 'xt-playback',
       role: 'touch',
       src: ledCmd.src,
+      idle: ledCmd.idle,
       fallbackSrc: ledCmd.fallbackSrc,
       mediaVersionId: ledCmd.mediaVersionId,
       encryptionAssetId: ledCmd.encryptionAssetId,
@@ -200,7 +203,7 @@ export function toLedPlaybackCommand(
   const src = toLedPlayableSrc(partial.src);
   const fallbackSrc = toLedPlayableSrc(partial.fallbackSrc);
   const playSrc = src || fallbackSrc;
-  if (!playSrc) {
+  if (!playSrc && !partial.idle) {
     console.warn('[Perform6] LED command dropped — no local playable src', {
       target: partial.target,
       src: partial.src,
@@ -211,6 +214,7 @@ export function toLedPlaybackCommand(
   return {
     target: partial.target,
     src: playSrc,
+    idle: partial.idle || undefined,
     fallbackSrc: fallbackSrc || '',
     mediaVersionId: partial.mediaVersionId ?? '',
     encryptionAssetId: partial.encryptionAssetId ?? '',
@@ -365,6 +369,7 @@ export function writeXtPlaybackFile(
       {
         target: 'led',
         src: record.src,
+        idle: record.idle,
         fallbackSrc: record.fallbackSrc ?? '',
         mediaVersionId: record.mediaVersionId ?? '',
         encryptionAssetId: record.encryptionAssetId ?? '',

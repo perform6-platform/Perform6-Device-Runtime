@@ -70,7 +70,7 @@ export default function HD226Display() {
     };
   }, [video?.id]);
 
-  const showDownloadCard = downloadUi.phase !== 'idle' && !videoPresented;
+  const showDownloadCard = !store.playbackRestricted && downloadUi.phase !== 'idle' && !videoPresented;
   const showRestoreCard = Boolean(restoreUi && !videoPresented && restoreUi.phase !== 'ready');
 
   return (
